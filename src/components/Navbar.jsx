@@ -51,7 +51,7 @@ const Navbar = () => {
             fontWeight: 700,
           }}
         >
-          NammaCarpool
+          Smart CampusPool
         </Typography>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>

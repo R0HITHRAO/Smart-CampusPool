@@ -106,7 +106,7 @@ export const searchLocation = async (query) => {
       `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&bounded=1&viewbox=${DEFAULT_LOCATION_BOUNDS.west},${DEFAULT_LOCATION_BOUNDS.north},${DEFAULT_LOCATION_BOUNDS.east},${DEFAULT_LOCATION_BOUNDS.south}&countrycodes=in&limit=10`,
       {
         headers: {
-          'User-Agent': 'NammaCarpool/1.0'
+          'User-Agent': 'Smart-CampusPool/1.0'
         }
       }
     );

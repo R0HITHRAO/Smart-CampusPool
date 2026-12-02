@@ -32,7 +32,7 @@ const Home = () => {
             gutterBottom
             sx={{ fontWeight: 700 }}
           >
-            Welcome to NammaCarpool
+            Welcome to Smart CampusPool
           </Typography>
           <Typography variant="h5" gutterBottom sx={{ mb: 4 }}>
             Share rides, save money, and reduce traffic near Shri Madhwa Vadiraja Institute
