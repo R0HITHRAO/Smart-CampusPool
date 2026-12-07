@@ -1,24 +1,127 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isNewActiveBooking(bookingId, rideId) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(bookingId);
+      return !exists(bookingPath)
+        && existsAfter(bookingPath)
+        && getAfter(bookingPath).data.rideId == rideId
+        && getAfter(bookingPath).data.passengerId == request.auth.uid
+        && getAfter(bookingPath).data.status == 'active';
+    }
+
+    function isCancelledBooking(bookingId, rideId) {
+      let bookingPath = /databases/$(database)/documents/bookings/$(bookingId);
+      return exists(bookingPath)
+        && existsAfter(bookingPath)
+        && get(bookingPath).data.rideId == rideId
+        && get(bookingPath).data.passengerId == request.auth.uid
+        && get(bookingPath).data.status == 'active'
+        && getAfter(bookingPath).data.status == 'cancelled';
+    }
+
+    function isValidSeatAdjustment(rideId) {
+      let bookingId = request.resource.data.lastSeatAdjustmentBookingId;
+      return isSignedIn()
+        && request.resource.data.lastSeatAdjustmentBookingId is string
+        && request.resource.data.seats is int
+        && request.resource.data.seats >= 0
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['seats', 'lastSeatAdjustmentBookingId'])
+        && (
+          (
+            isNewActiveBooking(bookingId, rideId)
+            && request.resource.data.seats
+              == resource.data.seats - getAfter(
+                /databases/$(database)/documents/bookings/$(bookingId)
+              ).data.seats
+          )
+          || (
+            isCancelledBooking(bookingId, rideId)
+            && request.resource.data.seats
+              == resource.data.seats + get(
+                /databases/$(database)/documents/bookings/$(bookingId)
+              ).data.seats
+          )
+        );
+    }
+
+    function isOwnerCancellingRide() {
+      return isSignedIn()
+        && resource.data.driverId == request.auth.uid
+        && request.resource.data.driverId == resource.data.driverId
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+    }
+
+    function isValidBookingCreate(bookingId) {
+      let ridePath = /databases/$(database)/documents/rides/$(request.resource.data.rideId);
+      let rideBefore = get(ridePath);
+      let rideAfter = getAfter(ridePath);
+      return request.resource.data.keys().hasOnly([
+          'rideId',
+          'passengerId',
+          'passengerEmail',
+          'seats',
+          'status',
+          'createdAt',
+          'source',
+          'destination',
+          'dateTime'
+        ])
+        && request.resource.data.rideId is string
+        && request.resource.data.passengerId == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.seats is int
+        && request.resource.data.seats > 0
+        && exists(ridePath)
+        && rideBefore.data.status == 'active'
+        && rideBefore.data.driverId != request.auth.uid
+        && request.resource.data.seats <= rideBefore.data.seats
+        && rideAfter.data.seats == rideBefore.data.seats - request.resource.data.seats
+        && rideAfter.data.lastSeatAdjustmentBookingId == bookingId;
+    }
+
+    function isValidBookingCancellation(bookingId) {
+      let ridePath = /databases/$(database)/documents/rides/$(resource.data.rideId);
+      let rideBefore = get(ridePath);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && resource.data.status == 'active'
+        && request.resource.data.status == 'cancelled'
+        && (
+          rideBefore.data.status == 'cancelled'
+          || (
+            rideBefore.data.status == 'active'
+            && getAfter(ridePath).data.seats == rideBefore.data.seats + resource.data.seats
+            && getAfter(ridePath).data.lastSeatAdjustmentBookingId == bookingId
+          )
+        );
+    }
+
     match /rides/{rideId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create: if isSignedIn()
+        && request.resource.data.driverId == request.auth.uid
+        && request.resource.data.seats is int
+        && request.resource.data.seats > 0;
+      allow update: if isOwnerCancellingRide() || isValidSeatAdjustment(rideId);
     }
     
     match /bookings/{bookingId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+      allow read: if isSignedIn() && resource.data.passengerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidBookingCreate(bookingId);
+      allow update: if isSignedIn()
+        && resource.data.passengerId == request.auth.uid
+        && isValidBookingCancellation(bookingId);
     }
     
     match /users/{userId} {
-      allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == userId;
-    }
-    
-    match /notifications/{notificationId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create, update: if isSignedIn() && request.auth.uid == userId;
     }
   }
 }

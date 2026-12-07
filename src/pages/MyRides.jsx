@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Container,
   Paper,
@@ -7,20 +8,34 @@ import {
   Grid,
   Card,
   CardContent,
-  CardActions,
   Button,
   Tabs,
   Tab,
   Alert,
   CircularProgress,
   Chip,
+  Stack,
+  Divider,
+  Avatar,
+  alpha,
 } from '@mui/material';
+import {
+  DirectionsCarRounded,
+  EventRounded,
+  PlaceRounded,
+  AirlineSeatReclineNormalRounded,
+  LockOutlined,
+  AddCircleOutlineRounded,
+  SearchRounded,
+  CancelOutlined,
+} from '@mui/icons-material';
 import { format } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
-import { collection, query, where, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, runTransaction, getDoc } from 'firebase/firestore';
 
 const MyRides = () => {
+  const navigate = useNavigate();
   const { currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -29,7 +44,11 @@ const MyRides = () => {
   const [bookedRides, setBookedRides] = useState([]);
 
   useEffect(() => {
-    fetchRides();
+    if (currentUser) {
+      fetchRides();
+    } else {
+      setLoading(false);
+    }
   }, [currentUser]);
 
   const fetchRides = async () => {
@@ -37,42 +56,39 @@ const MyRides = () => {
       setLoading(true);
       setError('');
 
-      // Fetch offered rides
       const offeredQuery = query(
         collection(db, 'rides'),
         where('driverId', '==', currentUser.uid)
       );
       const offeredSnapshot = await getDocs(offeredQuery);
-      const offeredData = offeredSnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
+      const offeredData = offeredSnapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
       }));
       setOfferedRides(offeredData);
 
-      // Fetch booked rides
       const bookedQuery = query(
         collection(db, 'bookings'),
         where('passengerId', '==', currentUser.uid)
       );
       const bookedSnapshot = await getDocs(bookedQuery);
-      const bookedData = [];
-      
-      for (const bookingDoc of bookedSnapshot.docs) {
-        const bookingData = bookingDoc.data();
-        const rideDoc = await getDoc(doc(db, 'rides', bookingData.rideId));
-        if (rideDoc.exists()) {
-          bookedData.push({
+      const bookedData = await Promise.all(
+        bookedSnapshot.docs.map(async (bookingDoc) => {
+          const bookingData = bookingDoc.data();
+          const rideDoc = await getDoc(doc(db, 'rides', bookingData.rideId));
+          if (!rideDoc.exists()) return null;
+
+          return {
             bookingId: bookingDoc.id,
             ...bookingData,
             ride: {
               id: rideDoc.id,
-              ...rideDoc.data()
-            }
-          });
-        }
-      }
-      setBookedRides(bookedData);
-
+              ...rideDoc.data(),
+            },
+          };
+        })
+      );
+      setBookedRides(bookedData.filter(Boolean));
     } catch (err) {
       console.error('Error fetching rides:', err);
       setError('Failed to load rides');
@@ -83,25 +99,54 @@ const MyRides = () => {
 
   const handleCancelRide = async (rideId) => {
     try {
-      await updateDoc(doc(db, 'rides', rideId), {
-        status: 'cancelled'
+      const rideRef = doc(db, 'rides', rideId);
+      await runTransaction(db, async (transaction) => {
+        const rideSnapshot = await transaction.get(rideRef);
+        if (!rideSnapshot.exists() || rideSnapshot.data().driverId !== currentUser.uid) {
+          throw new Error('You are not allowed to cancel this ride.');
+        }
+        if (rideSnapshot.data().status !== 'active') {
+          throw new Error('This ride is no longer active.');
+        }
+        transaction.update(rideRef, { status: 'cancelled' });
       });
       await fetchRides();
     } catch (err) {
       console.error('Error cancelling ride:', err);
-      setError('Failed to cancel ride');
+      setError(err.message || 'Failed to cancel ride');
     }
   };
 
   const handleCancelBooking = async (bookingId) => {
     try {
-      await updateDoc(doc(db, 'bookings', bookingId), {
-        status: 'cancelled'
+      const bookingRef = doc(db, 'bookings', bookingId);
+      await runTransaction(db, async (transaction) => {
+        const bookingSnapshot = await transaction.get(bookingRef);
+        if (!bookingSnapshot.exists() || bookingSnapshot.data().passengerId !== currentUser.uid) {
+          throw new Error('You are not allowed to cancel this booking.');
+        }
+
+        const bookingData = bookingSnapshot.data();
+        if (bookingData.status !== 'active') {
+          throw new Error('This booking is no longer active.');
+        }
+
+        const rideRef = doc(db, 'rides', bookingData.rideId);
+        const rideSnapshot = await transaction.get(rideRef);
+        transaction.update(bookingRef, { status: 'cancelled' });
+
+        if (rideSnapshot.exists() && rideSnapshot.data().status === 'active') {
+          const rideData = rideSnapshot.data();
+          transaction.update(rideRef, {
+            seats: rideData.seats + bookingData.seats,
+            lastSeatAdjustmentBookingId: bookingRef.id,
+          });
+        }
       });
       await fetchRides();
     } catch (err) {
       console.error('Error cancelling booking:', err);
-      setError('Failed to cancel booking');
+      setError(err.message || 'Failed to cancel booking');
     }
   };
 
@@ -118,143 +163,413 @@ const MyRides = () => {
     }
   };
 
+  if (!currentUser) {
+    return (
+      <Container maxWidth="sm" sx={{ py: 8 }}>
+        <Paper elevation={3} sx={{ p: 5, textAlign: 'center', borderRadius: 4 }}>
+          <Box
+            sx={{
+              width: 56,
+              height: 56,
+              borderRadius: '50%',
+              bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+              color: 'primary.main',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mb: 2,
+            }}
+          >
+            <LockOutlined fontSize="medium" />
+          </Box>
+          <Typography variant="h5" fontWeight={800} gutterBottom>
+            Sign in to view your rides
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            Track rides you have offered and bookings you have made with classmates.
+          </Typography>
+          <Button variant="contained" size="large" onClick={() => navigate('/login')}>
+            Login to Continue
+          </Button>
+        </Paper>
+      </Container>
+    );
+  }
+
   if (loading) {
     return (
-      <Container maxWidth="md">
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
+      <Container maxWidth="md" sx={{ py: 8 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
           <CircularProgress />
+          <Typography variant="body2" color="text.secondary">
+            Loading your rides...
+          </Typography>
         </Box>
       </Container>
     );
   }
 
   return (
-    <Container maxWidth="md">
-      <Box sx={{ mt: 4, mb: 4 }}>
-        <Typography variant="h4" gutterBottom>
-          My Rides
-        </Typography>
+    <Box sx={{ py: { xs: 3, md: 5 } }}>
+      <Container maxWidth="md">
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'flex-start', sm: 'center' }}
+          spacing={2}
+          sx={{ mb: 3.5 }}
+        >
+          <Box>
+            <Typography variant="h3" fontWeight={800} gutterBottom>
+              My Rides
+            </Typography>
+            <Typography color="text.secondary">
+              Manage rides you are driving and seats you have reserved.
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1.5}>
+            <Button
+              variant="outlined"
+              startIcon={<SearchRounded />}
+              onClick={() => navigate('/find-ride')}
+            >
+              Find Ride
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<AddCircleOutlineRounded />}
+              onClick={() => navigate('/offer-ride')}
+            >
+              Offer Ride
+            </Button>
+          </Stack>
+        </Stack>
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert severity="error" sx={{ mb: 3 }}>
             {error}
           </Alert>
         )}
 
-        <Paper sx={{ mb: 4 }}>
+        <Paper
+          elevation={1}
+          sx={{
+            p: 0.75,
+            mb: 3.5,
+            borderRadius: 3,
+            bgcolor: alpha('#0D9488', 0.08),
+          }}
+        >
           <Tabs
             value={activeTab}
             onChange={(e, newValue) => setActiveTab(newValue)}
             variant="fullWidth"
+            TabIndicatorProps={{ style: { display: 'none' } }}
+            sx={{
+              minHeight: 46,
+              '& .MuiTab-root': {
+                minHeight: 46,
+                borderRadius: 2.25,
+                color: 'text.secondary',
+                transition: 'all 0.2s ease',
+              },
+              '& .Mui-selected': {
+                background: 'linear-gradient(135deg, #0D9488 0%, #0284C7 100%)',
+                color: '#FFFFFF !important',
+                boxShadow: '0 4px 12px rgba(13, 148, 136, 0.28)',
+              },
+            }}
           >
-            <Tab label="Rides Offered" />
-            <Tab label="Rides Booked" />
+            <Tab label={`Rides Offered (${offeredRides.length})`} />
+            <Tab label={`Rides Booked (${bookedRides.length})`} />
           </Tabs>
         </Paper>
 
         {activeTab === 0 ? (
-          <Grid container spacing={3}>
+          <Grid container spacing={2.5}>
             {offeredRides.map((ride) => (
               <Grid item xs={12} key={ride.id}>
                 <Card>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                      <Typography variant="h6">
-                        {ride.source} to {ride.destination}
+                  <CardContent sx={{ p: 3 }}>
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={1.5}
+                      sx={{ mb: 2 }}
+                    >
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Chip
+                          label={ride.status.toUpperCase()}
+                          color={getStatusColor(ride.status)}
+                          size="small"
+                        />
+                        <Chip
+                          icon={<EventRounded sx={{ fontSize: 16 }} />}
+                          label={format(ride.dateTime.toDate(), 'EEE, MMM d • p')}
+                          size="small"
+                          variant="outlined"
+                        />
+                      </Stack>
+
+                      <Typography variant="h6" fontWeight={800} color="primary.main">
+                        ₹{ride.price} <Typography component="span" variant="caption" color="text.secondary">/ seat</Typography>
                       </Typography>
-                      <Chip
-                        label={ride.status}
-                        color={getStatusColor(ride.status)}
-                        size="small"
-                      />
+                    </Stack>
+
+                    {/* Route Timeline */}
+                    <Box sx={{ display: 'flex', gap: 1.75, mb: 2 }}>
+                      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', pt: 0.5 }}>
+                        <Box
+                          sx={{
+                            width: 11,
+                            height: 11,
+                            borderRadius: '50%',
+                            border: '3px solid #0D9488',
+                            bgcolor: '#CCFBF1',
+                          }}
+                        />
+                        <Box
+                          sx={{
+                            width: 2.5,
+                            flexGrow: 1,
+                            minHeight: 20,
+                            background: 'linear-gradient(180deg, #0D9488 0%, #F97316 100%)',
+                            my: 0.5,
+                            borderRadius: 2,
+                          }}
+                        />
+                        <PlaceRounded sx={{ color: '#F97316', fontSize: 19 }} />
+                      </Box>
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Typography variant="subtitle2" fontWeight={700} noWrap title={ride.source}>
+                          {ride.source}
+                        </Typography>
+                        <Box sx={{ height: 12 }} />
+                        <Typography variant="subtitle2" fontWeight={700} noWrap title={ride.destination}>
+                          {ride.destination}
+                        </Typography>
+                      </Box>
                     </Box>
-                    <Typography color="textSecondary">
-                      {format(ride.dateTime.toDate(), 'PPP p')}
-                    </Typography>
-                    <Typography>
-                      Available Seats: {ride.seats}
-                    </Typography>
-                    <Typography>
-                      Price: ₹{ride.price}
-                    </Typography>
+
+                    <Divider sx={{ my: 2 }} />
+
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={1.5}
+                    >
+                      <Stack direction="row" spacing={2} alignItems="center">
+                        <Chip
+                          icon={<AirlineSeatReclineNormalRounded sx={{ fontSize: 16 }} />}
+                          label={`${ride.seats} seats available`}
+                          size="small"
+                          sx={{ bgcolor: '#F8FAFC' }}
+                        />
+                        {ride.carModel && (
+                          <Typography variant="caption" color="text.secondary" fontWeight={500}>
+                            {ride.carModel} • {ride.carNumber}
+                          </Typography>
+                        )}
+                      </Stack>
+
+                      {ride.status === 'active' && (
+                        <Button
+                          size="small"
+                          color="error"
+                          variant="outlined"
+                          startIcon={<CancelOutlined fontSize="small" />}
+                          onClick={() => handleCancelRide(ride.id)}
+                        >
+                          Cancel Ride
+                        </Button>
+                      )}
+                    </Stack>
                   </CardContent>
-                  <CardActions>
-                    {ride.status === 'active' && (
-                      <Button
-                        size="small"
-                        color="error"
-                        onClick={() => handleCancelRide(ride.id)}
-                      >
-                        Cancel Ride
-                      </Button>
-                    )}
-                  </CardActions>
                 </Card>
               </Grid>
             ))}
+
             {offeredRides.length === 0 && (
               <Grid item xs={12}>
-                <Typography color="textSecondary" align="center">
-                  You haven't offered any rides yet.
-                </Typography>
+                <Paper elevation={1} sx={{ p: 5, textAlign: 'center', borderRadius: 4, borderStyle: 'dashed' }}>
+                  <Box
+                    sx={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: '50%',
+                      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
+                      color: 'primary.main',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      mb: 1.5,
+                    }}
+                  >
+                    <DirectionsCarRounded />
+                  </Box>
+                  <Typography variant="h6" fontWeight={700} gutterBottom>
+                    No offered rides yet
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                    Heading to campus? Share your empty seats with fellow SMVITM students.
+                  </Typography>
+                  <Button variant="contained" onClick={() => navigate('/offer-ride')}>
+                    Offer a Ride
+                  </Button>
+                </Paper>
               </Grid>
             )}
           </Grid>
         ) : (
-          <Grid container spacing={3}>
+          <Grid container spacing={2.5}>
             {bookedRides.map((booking) => (
               <Grid item xs={12} key={booking.bookingId}>
                 <Card>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                      <Typography variant="h6">
-                        {booking.ride.source} to {booking.ride.destination}
+                  <CardContent sx={{ p: 3 }}>
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={1.5}
+                      sx={{ mb: 2 }}
+                    >
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Chip
+                          label={(booking.ride.status === 'cancelled' ? 'cancelled' : booking.status).toUpperCase()}
+                          color={getStatusColor(booking.ride.status === 'cancelled' ? 'cancelled' : booking.status)}
+                          size="small"
+                        />
+                        <Chip
+                          icon={<EventRounded sx={{ fontSize: 16 }} />}
+                          label={format(booking.ride.dateTime.toDate(), 'EEE, MMM d • p')}
+                          size="small"
+                          variant="outlined"
+                        />
+                      </Stack>
+
+                      <Typography variant="h6" fontWeight={800} color="primary.main">
+                        ₹{booking.seats * booking.ride.price}{' '}
+                        <Typography component="span" variant="caption" color="text.secondary">
+                          total ({booking.seats} {booking.seats === 1 ? 'seat' : 'seats'})
+                        </Typography>
                       </Typography>
-                      <Chip
-                        label={booking.status}
-                        color={getStatusColor(booking.status)}
-                        size="small"
-                      />
+                    </Stack>
+
+                    {/* Route Timeline */}
+                    <Box sx={{ display: 'flex', gap: 1.75, mb: 2 }}>
+                      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', pt: 0.5 }}>
+                        <Box
+                          sx={{
+                            width: 11,
+                            height: 11,
+                            borderRadius: '50%',
+                            border: '3px solid #0D9488',
+                            bgcolor: '#CCFBF1',
+                          }}
+                        />
+                        <Box
+                          sx={{
+                            width: 2.5,
+                            flexGrow: 1,
+                            minHeight: 20,
+                            background: 'linear-gradient(180deg, #0D9488 0%, #F97316 100%)',
+                            my: 0.5,
+                            borderRadius: 2,
+                          }}
+                        />
+                        <PlaceRounded sx={{ color: '#F97316', fontSize: 19 }} />
+                      </Box>
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Typography variant="subtitle2" fontWeight={700} noWrap title={booking.ride.source}>
+                          {booking.ride.source}
+                        </Typography>
+                        <Box sx={{ height: 12 }} />
+                        <Typography variant="subtitle2" fontWeight={700} noWrap title={booking.ride.destination}>
+                          {booking.ride.destination}
+                        </Typography>
+                      </Box>
                     </Box>
-                    <Typography color="textSecondary">
-                      {format(booking.ride.dateTime.toDate(), 'PPP p')}
-                    </Typography>
-                    <Typography>
-                      Seats Booked: {booking.seats}
-                    </Typography>
-                    <Typography>
-                      Total Price: ₹{booking.seats * booking.ride.price}
-                    </Typography>
-                    <Typography variant="body2" color="textSecondary">
-                      Driver: {booking.ride.driverEmail}
-                    </Typography>
+
+                    <Divider sx={{ my: 2 }} />
+
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={1.5}
+                    >
+                      <Stack direction="row" spacing={1.25} alignItems="center">
+                        <Avatar
+                          sx={{
+                            width: 30,
+                            height: 30,
+                            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.14),
+                            color: 'primary.dark',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {(booking.ride.driverEmail?.[0] || 'D').toUpperCase()}
+                        </Avatar>
+                        <Typography variant="body2" color="text.secondary">
+                          Driver: <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{booking.ride.driverEmail}</Box>
+                        </Typography>
+                      </Stack>
+
+                      {booking.status === 'active' && booking.ride.status !== 'cancelled' && (
+                        <Button
+                          size="small"
+                          color="error"
+                          variant="outlined"
+                          startIcon={<CancelOutlined fontSize="small" />}
+                          onClick={() => handleCancelBooking(booking.bookingId)}
+                        >
+                          Cancel Booking
+                        </Button>
+                      )}
+                    </Stack>
                   </CardContent>
-                  <CardActions>
-                    {booking.status === 'active' && (
-                      <Button
-                        size="small"
-                        color="error"
-                        onClick={() => handleCancelBooking(booking.bookingId)}
-                      >
-                        Cancel Booking
-                      </Button>
-                    )}
-                  </CardActions>
                 </Card>
               </Grid>
             ))}
+
             {bookedRides.length === 0 && (
               <Grid item xs={12}>
-                <Typography color="textSecondary" align="center">
-                  You haven't booked any rides yet.
-                </Typography>
+                <Paper elevation={1} sx={{ p: 5, textAlign: 'center', borderRadius: 4, borderStyle: 'dashed' }}>
+                  <Box
+                    sx={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: '50%',
+                      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
+                      color: 'primary.main',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      mb: 1.5,
+                    }}
+                  >
+                    <SearchRounded />
+                  </Box>
+                  <Typography variant="h6" fontWeight={700} gutterBottom>
+                    No booked rides yet
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                    Search available routes around campus to reserve your seat.
+                  </Typography>
+                  <Button variant="contained" onClick={() => navigate('/find-ride')}>
+                    Find a Ride
+                  </Button>
+                </Paper>
               </Grid>
             )}
           </Grid>
         )}
-      </Box>
-    </Container>
+      </Container>
+    </Box>
   );
 };
 
-export default MyRides; 
+export default MyRides;
