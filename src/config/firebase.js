@@ -16,7 +16,16 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const messaging = getMessaging(app);
+
+let messaging = null;
+try {
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    messaging = getMessaging(app);
+  }
+} catch (err) {
+  console.warn('Firebase Messaging unavailable in this browser:', err?.message || err);
+}
+export { messaging };
 
 // Only use emulators if explicitly enabled
 const useEmulators = import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
@@ -36,6 +45,7 @@ if (useEmulators) {
 // Function to request notification permission and get token
 export const requestNotificationPermission = async () => {
   try {
+    if (!messaging) return null;
     const permission = await Notification.requestPermission();
     if (permission === 'granted') {
       const token = await getToken(messaging, {
@@ -49,10 +59,11 @@ export const requestNotificationPermission = async () => {
     return null;
   }
 };
-console.log("FIREBASE APP ID:", import.meta.env.VITE_FIREBASE_APP_ID);
+
 // Handle foreground messages
 export const onMessageListener = () =>
   new Promise((resolve) => {
+    if (!messaging) return;
     onMessage(messaging, (payload) => {
       resolve(payload);
     });

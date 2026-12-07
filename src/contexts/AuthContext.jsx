@@ -1,12 +1,14 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import { auth, db } from '../config/firebase';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { getAuthErrorMessage } from '../utils/authErrors';
 
 const AuthContext = createContext(null);
 
@@ -29,7 +31,6 @@ export const AuthProvider = ({ children }) => {
       setCurrentUser(user);
       if (user) {
         try {
-          // Fetch user profile when user is authenticated
           const userDocRef = doc(db, 'users', user.uid);
           const userDoc = await getDoc(userDocRef);
           if (userDoc.exists()) {
@@ -47,13 +48,16 @@ export const AuthProvider = ({ children }) => {
     return unsubscribe;
   }, []);
 
+  const clearError = useCallback(() => setError(null), []);
+
   const login = async (email, password) => {
     try {
       setError(null);
-      await signInWithEmailAndPassword(auth, email, password);
+      await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
       console.error('Login error:', err);
-      setError(err.message || 'Failed to login');
+      const message = getAuthErrorMessage(err, 'Failed to login. Please check your credentials.');
+      setError(message);
       throw err;
     }
   };
@@ -61,10 +65,10 @@ export const AuthProvider = ({ children }) => {
   const register = async (email, password, name = '') => {
     try {
       setError(null);
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      // Create initial user profile
+      const cleanEmail = email.trim();
+      const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       await setDoc(doc(db, 'users', userCredential.user.uid), {
-        email: email,
+        email: cleanEmail,
         fullName: name,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -79,7 +83,20 @@ export const AuthProvider = ({ children }) => {
       return userCredential;
     } catch (err) {
       console.error('Registration error:', err);
-      setError(err.message || 'Failed to register');
+      const message = getAuthErrorMessage(err, 'Failed to create account.');
+      setError(message);
+      throw err;
+    }
+  };
+
+  const resetPassword = async (email) => {
+    try {
+      setError(null);
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      console.error('Password reset error:', err);
+      const message = getAuthErrorMessage(err, 'Failed to send password reset email.');
+      setError(message);
       throw err;
     }
   };
@@ -99,17 +116,20 @@ export const AuthProvider = ({ children }) => {
     try {
       setError(null);
       if (!currentUser) throw new Error('No user logged in');
-      
+
       const userDocRef = doc(db, 'users', currentUser.uid);
-      await setDoc(userDocRef, {
-        ...profileData,
-        updatedAt: new Date()
-      }, { merge: true });
-      
-      // Update local state
-      setUserProfile(prev => ({
+      await setDoc(
+        userDocRef,
+        {
+          ...profileData,
+          updatedAt: new Date(),
+        },
+        { merge: true }
+      );
+
+      setUserProfile((prev) => ({
         ...prev,
-        ...profileData
+        ...profileData,
       }));
     } catch (err) {
       console.error('Profile update error:', err);
@@ -125,9 +145,10 @@ export const AuthProvider = ({ children }) => {
     error,
     login,
     register,
+    resetPassword,
     logout,
     updateProfile,
-    clearError: () => setError(null)
+    clearError,
   };
 
   return (
@@ -135,4 +156,4 @@ export const AuthProvider = ({ children }) => {
       {!loading && children}
     </AuthContext.Provider>
   );
-}; 
+};
