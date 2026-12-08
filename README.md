@@ -4,7 +4,7 @@ A carpooling application for riders around Shri Madhwa Vadiraja Institute of Tec
 
 ## Features
 
-- User authentication
+- User authentication (sign-in lasts until the page is reloaded or closed)
 - Offer rides with route visualization
 - Find and book rides
 - Real-time notifications
