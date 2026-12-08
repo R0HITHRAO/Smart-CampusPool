@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Container,
@@ -43,15 +43,7 @@ const MyRides = () => {
   const [offeredRides, setOfferedRides] = useState([]);
   const [bookedRides, setBookedRides] = useState([]);
 
-  useEffect(() => {
-    if (currentUser) {
-      fetchRides();
-    } else {
-      setLoading(false);
-    }
-  }, [currentUser]);
-
-  const fetchRides = async () => {
+  const fetchRides = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -95,7 +87,15 @@ const MyRides = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (currentUser) {
+      fetchRides();
+    } else {
+      setLoading(false);
+    }
+  }, [currentUser, fetchRides]);
 
   const handleCancelRide = async (rideId) => {
     try {
