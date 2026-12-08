@@ -96,62 +96,76 @@ export const getRoute = async (origin, destination) => {
 // Search location using OpenStreetMap Nominatim
 export const searchLocation = async (query) => {
   if (!query || typeof query !== 'string' || query.length < 3) {
-    console.warn('Invalid search query:', query);
     return [];
   }
 
-  try {
-    console.log('Searching for:', query);
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&bounded=1&viewbox=${DEFAULT_LOCATION_BOUNDS.west},${DEFAULT_LOCATION_BOUNDS.north},${DEFAULT_LOCATION_BOUNDS.east},${DEFAULT_LOCATION_BOUNDS.south}&countrycodes=in&limit=10`,
-      {
-        headers: {
-          'User-Agent': 'Smart-CampusPool/1.0'
-        }
-      }
-    );
-    
-    if (!response.ok) {
-      console.error(`Search API error: ${response.status} ${response.statusText}`);
-      throw new Error(`Failed to search location: ${response.status} ${response.statusText}`);
-    }
+  const searchUrl = new URL('https://photon.komoot.io/api/');
+  searchUrl.searchParams.set('q', query);
+  searchUrl.searchParams.set('limit', '10');
+  searchUrl.searchParams.set('lang', 'en');
+  searchUrl.searchParams.set(
+    'bbox',
+    [
+      DEFAULT_LOCATION_BOUNDS.west,
+      DEFAULT_LOCATION_BOUNDS.south,
+      DEFAULT_LOCATION_BOUNDS.east,
+      DEFAULT_LOCATION_BOUNDS.north,
+    ].join(',')
+  );
 
-    const data = await response.json();
-    console.log('Raw search results:', data);
-    
-    if (!Array.isArray(data)) {
-      console.error('Invalid response format:', data);
+  const response = await fetch(searchUrl);
+  if (!response.ok) {
+    throw new Error(`Location search failed (${response.status}). Please try again.`);
+  }
+
+  const data = await response.json();
+  if (!Array.isArray(data.features)) {
+    throw new Error('Location search returned an invalid response. Please try again.');
+  }
+
+  return data.features.flatMap((feature) => {
+    const properties = feature?.properties;
+    const coordinates = feature?.geometry?.coordinates;
+    if (
+      !properties ||
+      properties.countrycode?.toUpperCase() !== 'IN' ||
+      !Array.isArray(coordinates) ||
+      coordinates.length < 2
+    ) {
       return [];
     }
-    
-    // Ensure each place has valid coordinates within the default location region
-    const formattedResults = data
-      .filter(place => {
-        if (!place || !place.lat || !place.lon) return false;
-        const lat = parseFloat(place.lat);
-        const lng = parseFloat(place.lon);
-        return !isNaN(lat) && !isNaN(lng) && isWithinDefaultLocation(lat, lng);
-      })
-      .map(place => ({
-        display_name: place.display_name || `Location near ${DEFAULT_LOCATION.name}`,
-        place_id: place.place_id || `place_${place.osm_id || Math.random().toString(36).substr(2, 9)}`,
-        lat: parseFloat(place.lat),
-        lng: parseFloat(place.lon),
-        location: {
-          lat: parseFloat(place.lat),
-          lng: parseFloat(place.lon)
-        },
-        address: place.address || {},
-        type: place.type || 'unknown',
-        importance: place.importance || 0
-      }));
-    
-    console.log('Formatted results:', formattedResults);
-    return formattedResults;
-  } catch (error) {
-    console.error('Error searching location:', error);
-    return [];
-  }
+
+    const lng = Number(coordinates[0]);
+    const lat = Number(coordinates[1]);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      !isWithinDefaultLocation(lat, lng)
+    ) {
+      return [];
+    }
+
+    const displayName = [...new Set([
+      properties.name,
+      properties.street,
+      properties.district,
+      properties.city,
+      properties.county,
+      properties.state,
+      properties.country,
+    ].filter(Boolean))].join(', ');
+    if (!displayName) return [];
+
+    return [{
+      display_name: displayName,
+      place_id: `${properties.osm_type || 'place'}_${properties.osm_id || `${lat}_${lng}`}`,
+      lat,
+      lng,
+      location: { lat, lng },
+      address: properties,
+      type: properties.type || properties.osm_value || 'unknown',
+    }];
+  });
 };
 
 // Format address from OpenStreetMap Nominatim response
