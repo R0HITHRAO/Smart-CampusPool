@@ -1,6 +1,6 @@
 {
   "projects": {
-    "default": "nammacarpooling",
-    "SmartCampusPool": "nammacarpooling"
+    "default": "smartcampuspool",
+    "SmartCampusPool": "smartcampuspool"
   }
 }

@@ -5,6 +5,7 @@ A carpooling application for riders around Shri Madhwa Vadiraja Institute of Tec
 ## Features
 
 - User authentication (sign-in lasts until the page is reloaded or closed)
+- Verified accounts are restricted to `@sode-edu.in` college email addresses
 - Offer rides with route visualization
 - Find and book rides
 - Real-time notifications
@@ -40,6 +41,8 @@ VITE_FIREBASE_VAPID_KEY=your_vapid_key
 ```bash
 npm run dev
 ```
+
+In Firebase Authentication, enable the Email/Password provider. Registration sends an email verification link; only verified `@sode-edu.in` accounts can use the app. Deploy the repository's Firestore rules to the Firebase project so the same restriction is enforced for database access.
 
 ## Build
 
