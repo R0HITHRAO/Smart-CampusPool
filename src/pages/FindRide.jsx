@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
   Container,
   Paper,
@@ -63,6 +63,9 @@ const getRouteKey = (routeGeometry) => {
   const last = coords[coords.length - 1];
   return `${coords.length}-${first?.[0]}-${first?.[1]}-${last?.[0]}-${last?.[1]}`;
 };
+
+const SIGN_IN_REQUIRED_MESSAGE =
+  'Sign in with a verified @sode-edu.in account to search for rides.';
 
 // Top-level MapView so map container does not remount on search input changes
 const MapView = ({ searchResults, routeGeometry }) => {
@@ -177,6 +180,8 @@ const FindRide = () => {
 
   const [sourceOptions, setSourceOptions] = useState([]);
   const [destinationOptions, setDestinationOptions] = useState([]);
+  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
+  const [destinationSearchLoading, setDestinationSearchLoading] = useState(false);
   const sourceSearchRequestId = useRef(0);
   const destinationSearchRequestId = useRef(0);
 
@@ -184,8 +189,10 @@ const FindRide = () => {
     const requestId = ++sourceSearchRequestId.current;
     if (!value || typeof value !== 'string' || value.length < 3) {
       setSourceOptions([]);
+      setSourceSearchLoading(false);
       return;
     }
+    setSourceSearchLoading(true);
     try {
       setError('');
       const results = await searchLocation(value);
@@ -198,6 +205,10 @@ const FindRide = () => {
         setSourceOptions([]);
         setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
       }
+    } finally {
+      if (requestId === sourceSearchRequestId.current) {
+        setSourceSearchLoading(false);
+      }
     }
   };
 
@@ -205,8 +216,10 @@ const FindRide = () => {
     const requestId = ++destinationSearchRequestId.current;
     if (!value || typeof value !== 'string' || value.length < 3) {
       setDestinationOptions([]);
+      setDestinationSearchLoading(false);
       return;
     }
+    setDestinationSearchLoading(true);
     try {
       setError('');
       const results = await searchLocation(value);
@@ -218,6 +231,10 @@ const FindRide = () => {
       if (requestId === destinationSearchRequestId.current) {
         setDestinationOptions([]);
         setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
+      }
+    } finally {
+      if (requestId === destinationSearchRequestId.current) {
+        setDestinationSearchLoading(false);
       }
     }
   };
@@ -336,6 +353,14 @@ const FindRide = () => {
   };
 
   const handleSearch = async () => {
+    if (!currentUser) {
+      setSearchResults([]);
+      setHasSearched(false);
+      setRouteGeometry(null);
+      setError(SIGN_IN_REQUIRED_MESSAGE);
+      return;
+    }
+
     try {
       setError('');
       setLoading(true);
@@ -409,7 +434,11 @@ const FindRide = () => {
       }
     } catch (err) {
       console.error('Search error details:', err);
-      setError('Failed to search for rides: ' + (err.message || 'Unknown error'));
+      setError(
+        err.code === 'permission-denied'
+          ? 'Ride access was denied. Sign out and sign in again with a verified @sode-edu.in account.'
+          : 'Failed to search for rides: ' + (err.message || 'Unknown error')
+      );
     } finally {
       setLoading(false);
     }
@@ -532,7 +561,17 @@ const FindRide = () => {
           />
           <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
           {error && (
-            <Alert severity="error" sx={{ mb: 2.5 }}>
+            <Alert
+              severity="error"
+              sx={{ mb: 2.5 }}
+              action={
+                error === SIGN_IN_REQUIRED_MESSAGE ? (
+                  <Button component={RouterLink} to="/login" color="inherit" size="small">
+                    Sign in
+                  </Button>
+                ) : null
+              }
+            >
               {error}
             </Alert>
           )}
@@ -548,6 +587,9 @@ const FindRide = () => {
                 <Autocomplete
                   id="source-autocomplete"
                   options={sourceOptions}
+                  filterOptions={(options) => options}
+                  loading={sourceSearchLoading}
+                  loadingText="Searching locations..."
                   getOptionLabel={(option) =>
                     typeof option === 'string' ? option : option.display_name || ''
                   }
@@ -564,6 +606,7 @@ const FindRide = () => {
                       handleSourceSearch(event, newInputValue);
                     } else {
                       sourceSearchRequestId.current += 1;
+                      setSourceSearchLoading(false);
                     }
                   }}
                   onChange={handleSourceSelect}
@@ -571,7 +614,11 @@ const FindRide = () => {
                   isOptionEqualToValue={(option, value) =>
                     option && value ? option.place_id === value.place_id : false
                   }
-                  noOptionsText="Type at least 3 characters to search"
+                  noOptionsText={
+                    searchData.source.trim().length < 3
+                      ? 'Type at least 3 characters to search'
+                      : 'No matching locations found. Try Udupi, Manipal, Bantakal, or SMVITM.'
+                  }
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -605,6 +652,9 @@ const FindRide = () => {
                 <Autocomplete
                   id="destination-autocomplete"
                   options={destinationOptions}
+                  filterOptions={(options) => options}
+                  loading={destinationSearchLoading}
+                  loadingText="Searching locations..."
                   getOptionLabel={(option) =>
                     typeof option === 'string' ? option : option.display_name || ''
                   }
@@ -621,6 +671,7 @@ const FindRide = () => {
                       handleDestinationSearch(event, newInputValue);
                     } else {
                       destinationSearchRequestId.current += 1;
+                      setDestinationSearchLoading(false);
                     }
                   }}
                   onChange={handleDestinationSelect}
@@ -628,7 +679,11 @@ const FindRide = () => {
                   isOptionEqualToValue={(option, value) =>
                     option && value ? option.place_id === value.place_id : false
                   }
-                  noOptionsText="Type at least 3 characters to search"
+                  noOptionsText={
+                    searchData.destination.trim().length < 3
+                      ? 'Type at least 3 characters to search'
+                      : 'No matching locations found. Try Udupi, Manipal, Bantakal, or SMVITM.'
+                  }
                   renderInput={(params) => (
                     <TextField
                       {...params}

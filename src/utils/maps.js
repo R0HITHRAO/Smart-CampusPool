@@ -11,6 +11,37 @@ export const DEFAULT_LOCATION_BOUNDS = {
   west: 74.585073,
 };
 
+const LOCAL_LOCATION_SUGGESTIONS = [
+  {
+    display_name: 'Udupi, Karnataka, India',
+    place_id: 'local-udupi',
+    lat: 13.3419169,
+    lng: 74.7473232,
+    searchTerms: ['udupi'],
+  },
+  {
+    display_name: 'Udupi Railway Station, Udupi, Karnataka, India',
+    place_id: 'local-udupi-railway-station',
+    lat: 13.3360985,
+    lng: 74.770758,
+    searchTerms: ['udupi', 'railway station', 'train station'],
+  },
+  {
+    display_name: 'Manipal, Karnataka, India',
+    place_id: 'local-manipal',
+    lat: 13.3519723,
+    lng: 74.7870308,
+    searchTerms: ['manipal'],
+  },
+  {
+    display_name: 'Shri Madhwa Vadiraja Institute of Technology and Management, Bantakal, Udupi, Karnataka, India',
+    place_id: 'local-smvitm',
+    lat: DEFAULT_LOCATION.lat,
+    lng: DEFAULT_LOCATION.lng,
+    searchTerms: ['smvitm', 'bantakal', 'shri madhwa vadiraja'],
+  },
+];
+
 // Create autocomplete options with the default location region as bounds
 export const createAutocompleteOptions = () => ({
   bounds: [
@@ -99,6 +130,23 @@ export const searchLocation = async (query) => {
     return [];
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const localResults = LOCAL_LOCATION_SUGGESTIONS
+    .filter((place) =>
+      [place.display_name, ...place.searchTerms]
+        .some((term) => term.toLowerCase().includes(normalizedQuery))
+    )
+    .map(({ searchTerms, ...place }) => ({
+      ...place,
+      location: { lat: place.lat, lng: place.lng },
+      address: {},
+      type: 'local',
+    }));
+
+  if (localResults.length > 0) {
+    return localResults;
+  }
+
   const searchUrl = new URL('https://photon.komoot.io/api/');
   searchUrl.searchParams.set('q', query);
   searchUrl.searchParams.set('limit', '10');
@@ -113,7 +161,20 @@ export const searchLocation = async (query) => {
     ].join(',')
   );
 
-  const response = await fetch(searchUrl);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  let response;
+  try {
+    response = await fetch(searchUrl, { signal: controller.signal });
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('Location search timed out. Try a nearby landmark or try again.');
+    }
+    throw new Error('Location search is temporarily unavailable. Please try again.');
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
   if (!response.ok) {
     throw new Error(`Location search failed (${response.status}). Please try again.`);
   }

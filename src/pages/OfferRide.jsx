@@ -105,6 +105,8 @@ const OfferRide = () => {
   const [isRecurring, setIsRecurring] = useState(false);
   const [sourceOptions, setSourceOptions] = useState([]);
   const [destinationOptions, setDestinationOptions] = useState([]);
+  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
+  const [destinationSearchLoading, setDestinationSearchLoading] = useState(false);
   const sourceSearchRequestId = useRef(0);
   const destinationSearchRequestId = useRef(0);
 
@@ -134,8 +136,10 @@ const OfferRide = () => {
     const requestId = ++sourceSearchRequestId.current;
     if (!value || typeof value !== 'string' || value.length < 3) {
       setSourceOptions([]);
+      setSourceSearchLoading(false);
       return;
     }
+    setSourceSearchLoading(true);
     try {
       setError('');
       const results = await searchLocation(value);
@@ -148,6 +152,10 @@ const OfferRide = () => {
         setSourceOptions([]);
         setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
       }
+    } finally {
+      if (requestId === sourceSearchRequestId.current) {
+        setSourceSearchLoading(false);
+      }
     }
   };
 
@@ -155,8 +163,10 @@ const OfferRide = () => {
     const requestId = ++destinationSearchRequestId.current;
     if (!value || typeof value !== 'string' || value.length < 3) {
       setDestinationOptions([]);
+      setDestinationSearchLoading(false);
       return;
     }
+    setDestinationSearchLoading(true);
     try {
       setError('');
       const results = await searchLocation(value);
@@ -168,6 +178,10 @@ const OfferRide = () => {
       if (requestId === destinationSearchRequestId.current) {
         setDestinationOptions([]);
         setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
+      }
+    } finally {
+      if (requestId === destinationSearchRequestId.current) {
+        setDestinationSearchLoading(false);
       }
     }
   };
@@ -436,6 +450,9 @@ const OfferRide = () => {
                   <Grid item xs={12}>
                     <Autocomplete
                       options={sourceOptions}
+                      filterOptions={(options) => options}
+                      loading={sourceSearchLoading}
+                      loadingText="Searching locations..."
                       getOptionLabel={(option) =>
                         typeof option === 'string' ? option : option.display_name || ''
                       }
@@ -452,6 +469,7 @@ const OfferRide = () => {
                           handleSourceSearch(event, newInputValue);
                         } else {
                           sourceSearchRequestId.current += 1;
+                          setSourceSearchLoading(false);
                         }
                       }}
                       onChange={handleSourceSelect}
@@ -459,7 +477,11 @@ const OfferRide = () => {
                       isOptionEqualToValue={(option, value) =>
                         option && value ? option.place_id === value.place_id : false
                       }
-                      noOptionsText="Type at least 3 characters to search"
+                      noOptionsText={
+                        formData.source.trim().length < 3
+                          ? 'Type at least 3 characters to search'
+                          : 'No matching locations found. Try Udupi, Manipal, Bantakal, or SMVITM.'
+                      }
                       renderInput={(params) => (
                         <TextField
                           {...params}
@@ -487,6 +509,9 @@ const OfferRide = () => {
                   <Grid item xs={12}>
                     <Autocomplete
                       options={destinationOptions}
+                      filterOptions={(options) => options}
+                      loading={destinationSearchLoading}
+                      loadingText="Searching locations..."
                       getOptionLabel={(option) =>
                         typeof option === 'string' ? option : option.display_name || ''
                       }
@@ -503,6 +528,7 @@ const OfferRide = () => {
                           handleDestinationSearch(event, newInputValue);
                         } else {
                           destinationSearchRequestId.current += 1;
+                          setDestinationSearchLoading(false);
                         }
                       }}
                       onChange={handleDestinationSelect}
@@ -510,7 +536,11 @@ const OfferRide = () => {
                       isOptionEqualToValue={(option, value) =>
                         option && value ? option.place_id === value.place_id : false
                       }
-                      noOptionsText="Type at least 3 characters to search"
+                      noOptionsText={
+                        formData.destination.trim().length < 3
+                          ? 'Type at least 3 characters to search'
+                          : 'No matching locations found. Try Udupi, Manipal, Bantakal, or SMVITM.'
+                      }
                       renderInput={(params) => (
                         <TextField
                           {...params}
