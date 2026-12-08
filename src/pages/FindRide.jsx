@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Container,
@@ -49,7 +49,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
 import { collection, query, where, getDocs, doc, runTransaction } from 'firebase/firestore';
 import { getMapOptions, getRoute, isWithinDefaultLocation, searchLocation } from '../utils/maps';
-import { handleNotification } from '../utils/notifications';
+import { handleNotification, requestBrowserNotificationPermission } from '../utils/notifications';
 import { configureMapIcons } from '../utils/mapIcons';
 
 // Fix Leaflet default icon issue and apply local marker assets
@@ -159,6 +159,7 @@ const FindRide = () => {
   const { currentUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [bookingSuccess, setBookingSuccess] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [selectedRide, setSelectedRide] = useState(null);
@@ -176,8 +177,11 @@ const FindRide = () => {
 
   const [sourceOptions, setSourceOptions] = useState([]);
   const [destinationOptions, setDestinationOptions] = useState([]);
+  const sourceSearchRequestId = useRef(0);
+  const destinationSearchRequestId = useRef(0);
 
   const handleSourceSearch = async (event, value) => {
+    const requestId = ++sourceSearchRequestId.current;
     if (!value || typeof value !== 'string' || value.length < 3) {
       setSourceOptions([]);
       return;
@@ -185,14 +189,20 @@ const FindRide = () => {
     try {
       setError('');
       const results = await searchLocation(value);
-      setSourceOptions(Array.isArray(results) ? results : []);
+      if (requestId === sourceSearchRequestId.current) {
+        setSourceOptions(Array.isArray(results) ? results : []);
+      }
     } catch (err) {
       console.error('Error searching source location:', err);
-      setSourceOptions([]);
+      if (requestId === sourceSearchRequestId.current) {
+        setSourceOptions([]);
+        setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
+      }
     }
   };
 
   const handleDestinationSearch = async (event, value) => {
+    const requestId = ++destinationSearchRequestId.current;
     if (!value || typeof value !== 'string' || value.length < 3) {
       setDestinationOptions([]);
       return;
@@ -200,22 +210,33 @@ const FindRide = () => {
     try {
       setError('');
       const results = await searchLocation(value);
-      setDestinationOptions(Array.isArray(results) ? results : []);
+      if (requestId === destinationSearchRequestId.current) {
+        setDestinationOptions(Array.isArray(results) ? results : []);
+      }
     } catch (err) {
       console.error('Error searching destination location:', err);
-      setDestinationOptions([]);
+      if (requestId === destinationSearchRequestId.current) {
+        setDestinationOptions([]);
+        setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
+      }
     }
   };
 
   const handleSourceSelect = async (event, place) => {
-    if (!place || typeof place !== 'object') return;
+    if (!place || typeof place !== 'object') {
+      setSearchData((prev) => ({ ...prev, sourceDetails: null }));
+      setRouteGeometry(null);
+      return;
+    }
     try {
       setError('');
       if (!place.lat || !place.lng) {
+        setSearchData((prev) => ({ ...prev, sourceDetails: null }));
         setError('Invalid location data. Please try again.');
         return;
       }
       if (!isWithinDefaultLocation(place.lat, place.lng)) {
+        setSearchData((prev) => ({ ...prev, sourceDetails: null }));
         setError('Source location must be within the SMVITM campus region');
         return;
       }
@@ -251,14 +272,20 @@ const FindRide = () => {
   };
 
   const handleDestinationSelect = async (event, place) => {
-    if (!place || typeof place !== 'object') return;
+    if (!place || typeof place !== 'object') {
+      setSearchData((prev) => ({ ...prev, destinationDetails: null }));
+      setRouteGeometry(null);
+      return;
+    }
     try {
       setError('');
       if (!place.lat || !place.lng) {
+        setSearchData((prev) => ({ ...prev, destinationDetails: null }));
         setError('Invalid location data. Please try again.');
         return;
       }
       if (!isWithinDefaultLocation(place.lat, place.lng)) {
+        setSearchData((prev) => ({ ...prev, destinationDetails: null }));
         setError('Destination location must be within the SMVITM campus region');
         return;
       }
@@ -401,6 +428,8 @@ const FindRide = () => {
     try {
       setLoading(true);
       setError('');
+      setBookingSuccess('');
+      const notificationPermissionGranted = await requestBrowserNotificationPermission();
 
       const seatsToBook = Number(bookingSeats);
       const rideRef = doc(db, 'rides', selectedRide.id);
@@ -443,14 +472,21 @@ const FindRide = () => {
         });
       });
 
-      handleNotification('BOOKING_CONFIRMATION', {
-        source: selectedRide.source,
-        destination: selectedRide.destination,
-        dateTime: selectedRide.dateTime,
-        passengerEmail: currentUser.email,
-        seats: seatsToBook,
-        driverName: selectedRide.driverEmail,
-      });
+      const notificationShown =
+        notificationPermissionGranted &&
+        handleNotification('BOOKING_CONFIRMATION', {
+          source: selectedRide.source,
+          destination: selectedRide.destination,
+          dateTime: selectedRide.dateTime,
+          passengerEmail: currentUser.email,
+          seats: seatsToBook,
+          driverName: selectedRide.driverEmail,
+        });
+      setBookingSuccess(
+        notificationShown
+          ? 'Booking confirmed. A notification was shown on this device.'
+          : 'Booking confirmed. Enable browser notifications to receive a booking alert.'
+      );
 
       setShowBookingDialog(false);
       setSelectedRide(null);
@@ -500,6 +536,11 @@ const FindRide = () => {
               {error}
             </Alert>
           )}
+          {bookingSuccess && (
+            <Alert severity="success" sx={{ mb: 2.5 }}>
+              {bookingSuccess}
+            </Alert>
+          )}
 
           <Box component="form" noValidate>
             <Grid container spacing={2} alignItems="flex-start">
@@ -511,9 +552,19 @@ const FindRide = () => {
                     typeof option === 'string' ? option : option.display_name || ''
                   }
                   inputValue={searchData.source}
-                  onInputChange={(event, newInputValue) => {
-                    setSearchData((prev) => ({ ...prev, source: newInputValue }));
-                    handleSourceSearch(event, newInputValue);
+                  onInputChange={(event, newInputValue, reason) => {
+                    setSearchData((prev) => ({
+                      ...prev,
+                      source: newInputValue,
+                      ...(reason === 'input' || reason === 'clear' ? { sourceDetails: null } : {}),
+                    }));
+                    if (reason === 'input') {
+                      handleSourceSearch(event, newInputValue);
+                    } else if (reason === 'clear') {
+                      handleSourceSearch(event, newInputValue);
+                    } else {
+                      sourceSearchRequestId.current += 1;
+                    }
                   }}
                   onChange={handleSourceSelect}
                   value={searchData.sourceDetails || null}
@@ -558,9 +609,19 @@ const FindRide = () => {
                     typeof option === 'string' ? option : option.display_name || ''
                   }
                   inputValue={searchData.destination}
-                  onInputChange={(event, newInputValue) => {
-                    setSearchData((prev) => ({ ...prev, destination: newInputValue }));
-                    handleDestinationSearch(event, newInputValue);
+                  onInputChange={(event, newInputValue, reason) => {
+                    setSearchData((prev) => ({
+                      ...prev,
+                      destination: newInputValue,
+                      ...(reason === 'input' || reason === 'clear' ? { destinationDetails: null } : {}),
+                    }));
+                    if (reason === 'input') {
+                      handleDestinationSearch(event, newInputValue);
+                    } else if (reason === 'clear') {
+                      handleDestinationSearch(event, newInputValue);
+                    } else {
+                      destinationSearchRequestId.current += 1;
+                    }
                   }}
                   onChange={handleDestinationSelect}
                   value={searchData.destinationDetails || null}

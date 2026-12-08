@@ -132,7 +132,7 @@ const Register = () => {
                       color="inherit"
                       size="small"
                       sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
-                      onClick={() => navigate('/login', { state: { email: email.trim() } })}
+                      onClick={() => navigate('/login')}
                     >
                       Sign In
                     </Button>
