@@ -1,8 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function isCollegeUser() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^[^@]+@sode-edu\\.in$')
+        && request.auth.token.email_verified == true;
     }
 
     function isNewActiveBooking(bookingId, rideId) {
@@ -26,7 +29,7 @@ service cloud.firestore {
 
     function isValidSeatAdjustment(rideId) {
       let bookingId = request.resource.data.lastSeatAdjustmentBookingId;
-      return isSignedIn()
+      return isCollegeUser()
         && request.resource.data.lastSeatAdjustmentBookingId is string
         && request.resource.data.seats is int
         && request.resource.data.seats >= 0
@@ -51,7 +54,7 @@ service cloud.firestore {
     }
 
     function isOwnerCancellingRide() {
-      return isSignedIn()
+      return isCollegeUser()
         && resource.data.driverId == request.auth.uid
         && request.resource.data.driverId == resource.data.driverId
         && request.resource.data.status == 'cancelled'
@@ -103,8 +106,8 @@ service cloud.firestore {
     }
 
     match /rides/{rideId} {
-      allow read: if true;
-      allow create: if isSignedIn()
+      allow read: if isCollegeUser();
+      allow create: if isCollegeUser()
         && request.resource.data.driverId == request.auth.uid
         && request.resource.data.seats is int
         && request.resource.data.seats > 0;
@@ -112,16 +115,16 @@ service cloud.firestore {
     }
     
     match /bookings/{bookingId} {
-      allow read: if isSignedIn() && resource.data.passengerId == request.auth.uid;
-      allow create: if isSignedIn() && isValidBookingCreate(bookingId);
-      allow update: if isSignedIn()
+      allow read: if isCollegeUser() && resource.data.passengerId == request.auth.uid;
+      allow create: if isCollegeUser() && isValidBookingCreate(bookingId);
+      allow update: if isCollegeUser()
         && resource.data.passengerId == request.auth.uid
         && isValidBookingCancellation(bookingId);
     }
     
     match /users/{userId} {
-      allow read: if isSignedIn() && request.auth.uid == userId;
-      allow create, update: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isCollegeUser() && request.auth.uid == userId;
+      allow create, update: if isCollegeUser() && request.auth.uid == userId;
     }
   }
 }

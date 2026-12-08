@@ -1,4 +1,6 @@
 const AUTH_ERROR_MESSAGES = {
+  'app/college-email-required': 'Please use your official college email ending in @sode-edu.in.',
+  'app/email-not-verified': 'Your college email is not verified yet. Check your inbox for the verification link, then sign in again.',
   'auth/email-already-in-use': 'An account with this email already exists. Please sign in instead.',
   'auth/invalid-email': 'Please enter a valid email address.',
   'auth/weak-password': 'Password must be at least 6 characters long.',

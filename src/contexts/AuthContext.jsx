@@ -5,12 +5,34 @@ import {
   signOut,
   onAuthStateChanged,
   sendPasswordResetEmail,
+  sendEmailVerification,
 } from 'firebase/auth';
 import { auth, db } from '../config/firebase';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { getAuthErrorMessage } from '../utils/authErrors';
+import { isCollegeEmail } from '../utils/collegeEmail';
 
 const AuthContext = createContext(null);
+
+const createPolicyError = (code) => {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+};
+
+const initialUserProfile = (email) => ({
+  email,
+  fullName: '',
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  phone: '',
+  gender: '',
+  age: '',
+  address: '',
+  emergencyContact: '',
+  preferredPickupLocations: '',
+  preferredDropLocations: '',
+});
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
@@ -28,6 +50,13 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user && (!isCollegeEmail(user.email) || !user.emailVerified)) {
+        setCurrentUser(null);
+        setUserProfile(null);
+        setLoading(false);
+        return;
+      }
+
       setCurrentUser(user);
       if (user) {
         try {
@@ -53,7 +82,30 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     try {
       setError(null);
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      const cleanEmail = email.trim().toLowerCase();
+      if (!isCollegeEmail(cleanEmail)) {
+        throw createPolicyError('app/college-email-required');
+      }
+
+      const { user } = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      if (!user.emailVerified) {
+        try {
+          await sendEmailVerification(user);
+        } finally {
+          await signOut(auth);
+        }
+        throw createPolicyError('app/email-not-verified');
+      }
+
+      const userDocRef = doc(db, 'users', user.uid);
+      const userDoc = await getDoc(userDocRef);
+      if (userDoc.exists()) {
+        setUserProfile(userDoc.data());
+      } else {
+        const profile = initialUserProfile(cleanEmail);
+        await setDoc(userDocRef, profile);
+        setUserProfile(profile);
+      }
     } catch (err) {
       console.error('Login error:', err);
       const message = getAuthErrorMessage(err, 'Failed to login. Please check your credentials.');
@@ -62,26 +114,24 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (email, password, name = '') => {
+  const register = async (email, password) => {
+    let createdUser = null;
     try {
       setError(null);
-      const cleanEmail = email.trim();
+      const cleanEmail = email.trim().toLowerCase();
+      if (!isCollegeEmail(cleanEmail)) {
+        throw createPolicyError('app/college-email-required');
+      }
+
       const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-      await setDoc(doc(db, 'users', userCredential.user.uid), {
-        email: cleanEmail,
-        fullName: name,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        phone: '',
-        gender: '',
-        age: '',
-        address: '',
-        emergencyContact: '',
-        preferredPickupLocations: '',
-        preferredDropLocations: '',
-      });
+      createdUser = userCredential.user;
+      await sendEmailVerification(createdUser);
+      await signOut(auth);
       return userCredential;
     } catch (err) {
+      if (createdUser && auth.currentUser?.uid === createdUser.uid) {
+        await signOut(auth);
+      }
       console.error('Registration error:', err);
       const message = getAuthErrorMessage(err, 'Failed to create account.');
       setError(message);
@@ -92,7 +142,11 @@ export const AuthProvider = ({ children }) => {
   const resetPassword = async (email) => {
     try {
       setError(null);
-      await sendPasswordResetEmail(auth, email.trim());
+      const cleanEmail = email.trim().toLowerCase();
+      if (!isCollegeEmail(cleanEmail)) {
+        throw createPolicyError('app/college-email-required');
+      }
+      await sendPasswordResetEmail(auth, cleanEmail);
     } catch (err) {
       console.error('Password reset error:', err);
       const message = getAuthErrorMessage(err, 'Failed to send password reset email.');

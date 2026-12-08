@@ -33,6 +33,7 @@ const Register = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [emailAlreadyExists, setEmailAlreadyExists] = useState(false);
 
   useEffect(() => {
@@ -62,9 +63,10 @@ const Register = () => {
 
     try {
       setError('');
+      setSuccess('');
       setLoading(true);
       await register(email, password);
-      navigate('/profile');
+      setSuccess(`A verification link was sent to ${email.trim()}. Verify your email, then sign in.`);
     } catch (err) {
       if (err?.code === 'auth/email-already-in-use') {
         setEmailAlreadyExists(true);
@@ -140,6 +142,14 @@ const Register = () => {
                 }
               >
                 {error}
+              </Alert>
+            )}
+            {success && (
+              <Alert severity="success" sx={{ mb: 2.5 }}>
+                {success}{' '}
+                <Link component={RouterLink} to="/login" fontWeight={700} underline="hover">
+                  Go to sign in
+                </Link>
               </Alert>
             )}
 
