@@ -25,7 +25,6 @@ import {
   DirectionsCarRounded,
   SearchRounded,
   AddCircleOutlineRounded,
-  CommuteRounded,
   MenuRounded,
   PersonOutlineRounded,
   LogoutRounded,
@@ -112,20 +111,16 @@ const Navbar = () => {
               }}
             >
               <Box
+                component="img"
+                src="/smvitm-logo.png"
+                alt="SMVITM logo"
                 sx={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: '12px',
-                  background: 'linear-gradient(135deg, #0D9488 0%, #0284C7 100%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  boxShadow: '0 6px 16px rgba(13, 148, 136, 0.34)',
+                  width: 52,
+                  height: 52,
+                  objectFit: 'contain',
+                  flexShrink: 0,
                 }}
-              >
-                <CommuteRounded fontSize="small" />
-              </Box>
+              />
               <Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                   <Typography

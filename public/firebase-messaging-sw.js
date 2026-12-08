@@ -19,7 +19,7 @@ try {
     if (notification && notification.title) {
       self.registration.showNotification(notification.title, {
         body: notification.body || '',
-        icon: '/icon-192x192.png',
+        icon: '/smvitm-logo.png',
         data: notification.data || {}
       });
     }

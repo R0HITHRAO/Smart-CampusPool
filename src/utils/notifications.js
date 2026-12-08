@@ -26,7 +26,7 @@ export const showNotification = (title, body, data = {}) => {
   try {
     new Notification(title, {
       body,
-      icon: '/icon-192x192.png',
+      icon: '/smvitm-logo.png',
       data,
     });
     return true;
