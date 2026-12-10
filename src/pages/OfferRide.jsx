@@ -66,6 +66,7 @@ const SafeMap = ({ sourceDetails, destinationDetails, routeGeometry }) => {
         <GeoJSON
           key={getRouteKey(routeGeometry)}
           data={routeGeometry}
+          className="route-line"
           style={{ color: '#0F766E', weight: 5, opacity: 0.85 }}
         />
       );
@@ -593,7 +594,7 @@ const OfferRide = () => {
                       sx={{
                         p: 2,
                         borderRadius: 3,
-                        bgcolor: '#F8FAFC',
+                        bgcolor: 'action.hover',
                         border: '1px solid',
                         borderColor: 'divider',
                       }}
@@ -768,9 +769,9 @@ const OfferRide = () => {
                 }}
               >
                 <Stack direction="row" spacing={1.5} alignItems="flex-start">
-                  <InfoOutlined sx={{ color: '#EA580C', mt: 0.25 }} fontSize="small" />
+                  <InfoOutlined sx={{ color: 'secondary.main', mt: 0.25 }} fontSize="small" />
                   <Box>
-                    <Typography variant="subtitle2" fontWeight={700} sx={{ color: '#C2410C' }} gutterBottom>
+                    <Typography variant="subtitle2" fontWeight={700} color="secondary.dark" gutterBottom>
                       Driver Tip
                     </Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.6, display: 'block' }}>

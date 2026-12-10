@@ -104,6 +104,7 @@ const Home = () => {
       >
         {/* Vibrant Decorative Glow Orbs */}
         <Box
+          className="hero-orb"
           sx={{
             position: 'absolute',
             top: '-22%',
@@ -116,6 +117,7 @@ const Home = () => {
           }}
         />
         <Box
+          className="hero-orb"
           sx={{
             position: 'absolute',
             bottom: '-25%',
@@ -130,7 +132,7 @@ const Home = () => {
 
         <Container maxWidth="lg" sx={{ position: 'relative', zIndex: 1 }}>
           <Grid container spacing={5} alignItems="center">
-            <Grid item xs={12} md={7}>
+            <Grid item xs={12} md={7} className="hero-content">
               <Chip
                 icon={<SchoolRounded sx={{ color: '#FDE047 !important', fontSize: 18 }} />}
                 label="SMVITM Bantakal • Campus Carpooling"
@@ -278,10 +280,13 @@ const Home = () => {
                 sx={{
                   overflow: 'hidden',
                   borderRadius: 4,
-                  bgcolor: 'rgba(255, 255, 255, 0.98)',
+                  bgcolor: 'background.paper',
                   color: 'text.primary',
-                  boxShadow: '0 25px 55px -12px rgba(15, 23, 42, 0.4)',
-                  border: '1px solid rgba(255, 255, 255, 0.4)',
+                  boxShadow: (theme) => theme.palette.mode === 'dark'
+                    ? '0 25px 55px -12px rgba(0, 0, 0, 0.65)'
+                    : '0 25px 55px -12px rgba(15, 23, 42, 0.4)',
+                  border: '1px solid',
+                  borderColor: 'divider',
                 }}
               >
                 <Box
@@ -306,7 +311,7 @@ const Home = () => {
                       size="small"
                       sx={{
                         bgcolor: alpha('#F97316', 0.12),
-                        color: '#C2410C',
+                        color: 'secondary.dark',
                         fontWeight: 700,
                       }}
                     />
@@ -321,7 +326,7 @@ const Home = () => {
                           height: 13,
                           borderRadius: '50%',
                           border: '3px solid #0D9488',
-                          bgcolor: '#CCFBF1',
+                          bgcolor: (theme) => alpha(theme.palette.primary.main, 0.2),
                         }}
                       />
                       <Box
@@ -408,7 +413,7 @@ const Home = () => {
             sx={{
               mb: 1.5,
               bgcolor: alpha('#0D9488', 0.12),
-              color: '#0F766E',
+              color: 'primary.dark',
               fontWeight: 800,
               letterSpacing: '0.08em',
             }}
@@ -431,7 +436,7 @@ const Home = () => {
                   height: '100%',
                   display: 'flex',
                   flexDirection: 'column',
-                  bgcolor: '#FFFFFF',
+                  bgcolor: 'background.paper',
                   borderColor: alpha(feature.color, 0.22),
                   '&:hover': {
                     transform: 'translateY(-5px)',
@@ -475,7 +480,7 @@ const Home = () => {
       {/* How It Works Section */}
       <Box
         sx={{
-          bgcolor: 'rgba(255, 255, 255, 0.78)',
+          bgcolor: (theme) => alpha(theme.palette.background.paper, 0.78),
           backdropFilter: 'blur(8px)',
           borderTop: '1px solid',
           borderBottom: '1px solid',
@@ -491,7 +496,7 @@ const Home = () => {
               sx={{
                 mb: 1.5,
                 bgcolor: alpha('#F97316', 0.12),
-                color: '#C2410C',
+                color: 'secondary.dark',
                 fontWeight: 800,
                 letterSpacing: '0.08em',
               }}
@@ -510,7 +515,7 @@ const Home = () => {
                     p: 3.5,
                     height: '100%',
                     borderRadius: 4,
-                    bgcolor: '#FFFFFF',
+                    bgcolor: 'background.paper',
                     borderColor: alpha(item.accent, 0.2),
                   }}
                 >

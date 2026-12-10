@@ -31,13 +31,17 @@ import {
   LoginRounded,
   PersonAddAltRounded,
   CloseRounded,
+  DarkModeRounded,
+  LightModeRounded,
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
+import { useAppTheme } from '../contexts/ThemeContext';
 
 const Navbar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { currentUser, userProfile, logout } = useAuth();
+  const { mode, toggleTheme, isDarkMode } = useAppTheme();
   const [anchorEl, setAnchorEl] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -80,7 +84,9 @@ const Navbar = () => {
         position="sticky"
         elevation={0}
         sx={{
-          bgcolor: 'rgba(255, 255, 255, 0.9)',
+          bgcolor: (theme) => isDarkMode
+            ? alpha(theme.palette.background.paper, 0.92)
+            : 'rgba(255, 255, 255, 0.9)',
           backdropFilter: 'blur(14px)',
           WebkitBackdropFilter: 'blur(14px)',
           borderBottom: '1px solid',
@@ -129,7 +135,9 @@ const Navbar = () => {
                       fontWeight: 800,
                       letterSpacing: '-0.02em',
                       lineHeight: 1.1,
-                      background: 'linear-gradient(135deg, #0F172A 0%, #0D9488 100%)',
+                      background: isDarkMode
+                        ? 'linear-gradient(135deg, #F8FAFC 0%, #5EEAD4 100%)'
+                        : 'linear-gradient(135deg, #0F172A 0%, #0D9488 100%)',
                       WebkitBackgroundClip: 'text',
                       WebkitTextFillColor: 'transparent',
                     }}
@@ -169,9 +177,24 @@ const Navbar = () => {
                       color: active ? 'primary.main' : 'text.secondary',
                       bgcolor: active ? (theme) => alpha(theme.palette.primary.main, 0.09) : 'transparent',
                       fontWeight: active ? 700 : 600,
+                      position: 'relative',
+                      transition: 'color 180ms ease, background-color 180ms ease, transform 180ms ease',
+                      '&::after': {
+                        content: '""',
+                        position: 'absolute',
+                        left: '50%',
+                        bottom: 2,
+                        width: active ? 18 : 0,
+                        height: 3,
+                        borderRadius: 999,
+                        bgcolor: 'primary.main',
+                        transform: 'translateX(-50%)',
+                        transition: 'width 180ms ease',
+                      },
                       '&:hover': {
                         bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
                         color: 'primary.main',
+                        transform: 'translateY(-1px)',
                       },
                     }}
                   >
@@ -280,6 +303,22 @@ const Navbar = () => {
             </Box>
 
             {/* Mobile Menu Toggle */}
+            <IconButton
+              onClick={toggleTheme}
+              aria-label={`Switch to ${mode === 'light' ? 'dark' : 'light'} mode`}
+              aria-pressed={isDarkMode}
+              title={`Switch to ${mode === 'light' ? 'dark' : 'light'} mode`}
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: '10px',
+                color: 'text.primary',
+                transition: 'transform 180ms ease, background-color 180ms ease',
+                '&:hover': { transform: 'rotate(12deg)' },
+              }}
+            >
+              {isDarkMode ? <LightModeRounded /> : <DarkModeRounded />}
+            </IconButton>
             <IconButton
               onClick={toggleMobile}
               aria-label="Open navigation menu"

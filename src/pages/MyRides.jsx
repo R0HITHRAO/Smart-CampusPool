@@ -326,7 +326,7 @@ const MyRides = () => {
                             height: 11,
                             borderRadius: '50%',
                             border: '3px solid #0D9488',
-                            bgcolor: '#CCFBF1',
+                            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.2),
                           }}
                         />
                         <Box
@@ -365,7 +365,7 @@ const MyRides = () => {
                           icon={<AirlineSeatReclineNormalRounded sx={{ fontSize: 16 }} />}
                           label={`${ride.seats} seats available`}
                           size="small"
-                          sx={{ bgcolor: '#F8FAFC' }}
+                          sx={{ bgcolor: 'action.hover' }}
                         />
                         {ride.carModel && (
                           <Typography variant="caption" color="text.secondary" fontWeight={500}>
@@ -466,7 +466,7 @@ const MyRides = () => {
                             height: 11,
                             borderRadius: '50%',
                             border: '3px solid #0D9488',
-                            bgcolor: '#CCFBF1',
+                            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.2),
                           }}
                         />
                         <Box

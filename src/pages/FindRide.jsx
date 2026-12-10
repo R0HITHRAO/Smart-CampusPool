@@ -78,6 +78,7 @@ const MapView = ({ searchResults, routeGeometry }) => {
         <GeoJSON
           key={getRouteKey(routeGeometry)}
           data={routeGeometry}
+          className="route-line"
           style={{ color: '#0F766E', weight: 5, opacity: 0.85 }}
         />
       );
@@ -123,7 +124,7 @@ const MapView = ({ searchResults, routeGeometry }) => {
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          bgcolor: '#F8FAFC',
+          bgcolor: 'background.paper',
           border: '1px solid',
           borderColor: 'divider',
           borderRadius: 3,
@@ -868,7 +869,7 @@ const FindRide = () => {
                               height: 11,
                               borderRadius: '50%',
                               border: '3px solid #0D9488',
-                              bgcolor: '#CCFBF1',
+                              bgcolor: (theme) => alpha(theme.palette.primary.main, 0.2),
                             }}
                           />
                           <Box
@@ -988,7 +989,7 @@ const FindRide = () => {
                   sx={{
                     p: 2,
                     mb: 2.5,
-                    bgcolor: '#F8FAFC',
+                    bgcolor: 'background.paper',
                     border: '1px solid',
                     borderColor: 'divider',
                     borderRadius: 3,
