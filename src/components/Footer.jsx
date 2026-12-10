@@ -2,14 +2,16 @@ import React from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Container, Typography, Stack, Link, Divider } from '@mui/material';
 import { CommuteRounded } from '@mui/icons-material';
+import { alpha, useTheme } from '@mui/material/styles';
 
 const Footer = () => {
+  const theme = useTheme();
   return (
     <Box
       component="footer"
       sx={{
         mt: 'auto',
-        bgcolor: 'rgba(255, 255, 255, 0.9)',
+        bgcolor: alpha(theme.palette.background.paper, 0.92),
         backdropFilter: 'blur(8px)',
         position: 'relative',
       }}

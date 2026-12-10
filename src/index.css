@@ -5,6 +5,10 @@
   color-scheme: light;
 }
 
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -20,6 +24,12 @@ body {
   min-height: 100vh;
   background-color: #f4f9f9;
   color: #0f172a;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+[data-theme='dark'] body {
+  background-color: #0b1220;
+  color: #f1f5f9;
 }
 
 #root {
@@ -28,11 +38,163 @@ body {
   flex-direction: column;
 }
 
+.page-transition {
+  position: relative;
+  isolation: isolate;
+  animation: page-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.page-transition::before {
+  content: '';
+  position: fixed;
+  z-index: 1200;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, #0D9488 35%, #0EA5E9 70%, transparent 100%);
+  box-shadow: 0 2px 10px rgba(13, 148, 136, 0.32);
+  transform-origin: left;
+  animation: route-progress 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.page-transition .MuiCard-root {
+  animation: card-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.page-transition .MuiCard-root:nth-of-type(1) { animation-delay: 80ms; }
+.page-transition .MuiCard-root:nth-of-type(2) { animation-delay: 140ms; }
+.page-transition .MuiCard-root:nth-of-type(3) { animation-delay: 200ms; }
+.page-transition .MuiCard-root:nth-of-type(4) { animation-delay: 260ms; }
+.page-transition .MuiCard-root:nth-of-type(5) { animation-delay: 320ms; }
+.page-transition .MuiCard-root:nth-of-type(6) { animation-delay: 380ms; }
+
+.hero-content {
+  animation: hero-enter 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hero-orb {
+  animation: orb-drift 8s ease-in-out infinite alternate;
+}
+
+.leaflet-overlay-pane path.route-line {
+  stroke-dasharray: 14 12;
+  animation: route-dash 1.2s linear infinite;
+  filter: drop-shadow(0 3px 5px rgba(13, 148, 136, 0.28));
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes route-progress {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  55% {
+    clip-path: inset(0 18% 0 0);
+  }
+  100% {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes orb-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-18px, 12px, 0) scale(1.05);
+  }
+}
+
+@keyframes route-dash {
+  to {
+    stroke-dashoffset: -52;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Modern Leaflet Map Polish */
 .leaflet-container {
   font-family: 'Inter', system-ui, sans-serif !important;
   border-radius: 14px;
   z-index: 1 !important;
+}
+
+:root[data-theme='dark'] .leaflet-tile-pane {
+  filter: brightness(0.82) invert(0.88) hue-rotate(180deg) saturate(0.65) contrast(0.9);
+  transition: filter 220ms ease;
+}
+
+:root[data-theme='dark'] .leaflet-control-attribution {
+  background: rgba(17, 24, 39, 0.88);
+  color: #CBD5E1;
+}
+
+:root[data-theme='dark'] .leaflet-control-attribution a {
+  color: #5EEAD4;
+}
+
+:root[data-theme='dark'] .leaflet-popup-content-wrapper,
+:root[data-theme='dark'] .leaflet-popup-tip {
+  background: #111827;
+  color: #F1F5F9;
+}
+
+:root[data-theme='dark'] .leaflet-overlay-pane path.route-line {
+  stroke: #5EEAD4 !important;
+}
+
+.MuiPaper-root,
+.MuiCard-root,
+.MuiAppBar-root,
+body {
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease;
 }
 
 .leaflet-top,

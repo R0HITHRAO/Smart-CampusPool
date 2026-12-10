@@ -12,19 +12,26 @@ const slate500 = '#64748B';
 const slate200 = '#E2E8F0';
 const bgDefault = '#F4F9F9';
 
-const theme = createTheme({
-  palette: {
-    mode: 'light',
+export const createAppTheme = (mode = 'light') => {
+  const isDark = mode === 'dark';
+  const textPrimary = isDark ? '#F1F5F9' : slate900;
+  const textSecondary = isDark ? '#94A3B8' : slate500;
+  const backgroundDefault = isDark ? '#0B1220' : bgDefault;
+  const backgroundPaper = isDark ? '#111827' : '#FFFFFF';
+
+  return createTheme({
+    palette: {
+    mode,
     primary: {
-      main: primaryMain,
-      light: primaryLight,
-      dark: primaryDark,
+      main: isDark ? primaryLight : primaryMain,
+      light: isDark ? '#5EEAD4' : primaryLight,
+      dark: isDark ? '#99F6E4' : primaryDark,
       contrastText: '#FFFFFF',
     },
     secondary: {
       main: secondaryMain,
       light: '#FB923C',
-      dark: '#EA580C',
+      dark: isDark ? '#FDBA74' : '#EA580C',
       contrastText: '#FFFFFF',
     },
     success: {
@@ -48,13 +55,13 @@ const theme = createTheme({
       dark: '#B45309',
     },
     text: {
-      primary: slate900,
-      secondary: slate500,
+      primary: textPrimary,
+      secondary: textSecondary,
     },
-    divider: slate200,
+    divider: isDark ? '#334155' : slate200,
     background: {
-      default: bgDefault,
-      paper: '#FFFFFF',
+      default: backgroundDefault,
+      paper: backgroundPaper,
     },
   },
   shape: {
@@ -103,11 +110,11 @@ const theme = createTheme({
     },
     subtitle1: {
       fontWeight: 500,
-      color: slate700,
+      color: isDark ? '#CBD5E1' : slate700,
     },
     subtitle2: {
       fontWeight: 600,
-      color: slate700,
+      color: isDark ? '#CBD5E1' : slate700,
     },
     button: {
       fontWeight: 600,
@@ -118,15 +125,22 @@ const theme = createTheme({
     MuiCssBaseline: {
       styleOverrides: {
         body: {
-          backgroundColor: bgDefault,
-          backgroundImage: `
-            radial-gradient(at 0% 0%, ${alpha(primaryLight, 0.12)} 0px, transparent 45%),
-            radial-gradient(at 100% 10%, ${alpha(accentBlue, 0.1)} 0px, transparent 40%),
-            radial-gradient(at 80% 90%, ${alpha(secondaryMain, 0.08)} 0px, transparent 45%),
-            radial-gradient(at 10% 90%, ${alpha(accentViolet, 0.07)} 0px, transparent 40%)
-          `,
+          backgroundColor: backgroundDefault,
+          backgroundImage: isDark
+            ? `
+              radial-gradient(at 0% 0%, ${alpha(primaryLight, 0.07)} 0px, transparent 45%),
+              radial-gradient(at 100% 10%, ${alpha(accentBlue, 0.06)} 0px, transparent 40%),
+              radial-gradient(at 80% 90%, ${alpha(secondaryMain, 0.04)} 0px, transparent 45%),
+              radial-gradient(at 10% 90%, ${alpha(accentViolet, 0.04)} 0px, transparent 40%)
+            `
+            : `
+              radial-gradient(at 0% 0%, ${alpha(primaryLight, 0.12)} 0px, transparent 45%),
+              radial-gradient(at 100% 10%, ${alpha(accentBlue, 0.1)} 0px, transparent 40%),
+              radial-gradient(at 80% 90%, ${alpha(secondaryMain, 0.08)} 0px, transparent 45%),
+              radial-gradient(at 10% 90%, ${alpha(accentViolet, 0.07)} 0px, transparent 40%)
+            `,
           backgroundAttachment: 'fixed',
-          color: slate900,
+          color: textPrimary,
           WebkitFontSmoothing: 'antialiased',
           MozOsxFontSmoothing: 'grayscale',
         },
@@ -187,14 +201,19 @@ const theme = createTheme({
         root: {
           backgroundImage: 'none',
           borderRadius: 16,
+          color: textPrimary,
         },
         elevation1: {
-          border: `1px solid ${alpha(primaryMain, 0.14)}`,
-          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.05)',
+          border: `1px solid ${alpha(primaryMain, isDark ? 0.28 : 0.14)}`,
+          boxShadow: isDark
+            ? '0 4px 18px rgba(0, 0, 0, 0.22)'
+            : '0 4px 16px rgba(15, 23, 42, 0.05)',
         },
         elevation3: {
-          border: `1px solid ${alpha(primaryMain, 0.16)}`,
-          boxShadow: '0 14px 36px -12px rgba(13, 148, 136, 0.16), 0 6px 16px -6px rgba(15, 23, 42, 0.06)',
+          border: `1px solid ${alpha(primaryMain, isDark ? 0.3 : 0.16)}`,
+          boxShadow: isDark
+            ? '0 14px 36px -12px rgba(0, 0, 0, 0.45), 0 6px 16px -6px rgba(0, 0, 0, 0.22)'
+            : '0 14px 36px -12px rgba(13, 148, 136, 0.16), 0 6px 16px -6px rgba(15, 23, 42, 0.06)',
         },
       },
     },
@@ -205,9 +224,18 @@ const theme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: 16,
-          border: `1px solid ${alpha(primaryMain, 0.15)}`,
-          boxShadow: '0 6px 20px -6px rgba(15, 23, 42, 0.07)',
+          border: `1px solid ${alpha(primaryMain, isDark ? 0.24 : 0.15)}`,
+          backgroundColor: backgroundPaper,
+          boxShadow: isDark
+            ? '0 6px 20px -6px rgba(0, 0, 0, 0.32)'
+            : '0 6px 20px -6px rgba(15, 23, 42, 0.07)',
           transition: 'transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease',
+          '&:hover': {
+            borderColor: alpha(primaryMain, 0.28),
+            boxShadow: isDark
+              ? '0 14px 32px -12px rgba(0, 0, 0, 0.5), 0 8px 18px -10px rgba(13, 148, 136, 0.2)'
+              : '0 14px 32px -12px rgba(13, 148, 136, 0.24), 0 8px 18px -10px rgba(15, 23, 42, 0.12)',
+          },
         },
       },
     },
@@ -215,10 +243,10 @@ const theme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: 12,
-          backgroundColor: '#FFFFFF',
+          backgroundColor: backgroundPaper,
           transition: 'box-shadow 0.2s ease',
           '& .MuiOutlinedInput-notchedOutline': {
-            borderColor: '#CBD5E1',
+            borderColor: isDark ? '#475569' : '#CBD5E1',
           },
           '&:hover .MuiOutlinedInput-notchedOutline': {
             borderColor: primaryMain,
@@ -263,7 +291,8 @@ const theme = createTheme({
         },
       },
     },
-  },
-});
+    },
+  });
+};
 
-export default theme;
+export default createAppTheme();
