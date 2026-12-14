@@ -24,11 +24,21 @@ rules_version = '2';
 // Collection: bookings
 // Document ID: auto-generated
 // Fields:
-//   - rideId, passengerId, passengerEmail, source, destination: string (required)
+//   - rideId, driverId, driverEmail, passengerId, passengerEmail, source, destination: string (required)
 //   - seats: int > 0 (required, immutable)
 //   - status: 'active' | 'cancelled' (required)
+//   - otpVerified: bool (false on create; true once driver verifies pickup OTP)
+//   - otpVerifiedAt: timestamp (set on OTP verification)
+//   - verifiedOtp: string (set on OTP verification)
 //   - createdAt: timestamp == request.time on create (required, immutable)
 //   - dateTime: timestamp (required, immutable)
+//
+// Subcollection: bookings/{bookingId}/secret/otp
+// Document ID: 'otp'
+// Fields:
+//   - otp: 4-digit string (passenger-only read, immutable)
+//   - passengerId, driverId: string (required)
+//   - createdAt: timestamp == request.time (required)
 //
 // Collection: users
 // Document ID: userId (matches request.auth.uid)
@@ -149,14 +159,18 @@ service cloud.firestore {
 
     function isValidBookingCreate(bookingId) {
       let ridePath = /databases/$(database)/documents/rides/$(request.resource.data.rideId);
+      let otpPath = /databases/$(database)/documents/bookings/$(bookingId)/secret/otp;
       let rideBefore = get(ridePath);
       let rideAfter = getAfter(ridePath);
       return request.resource.data.keys().hasOnly([
           'rideId',
+          'driverId',
+          'driverEmail',
           'passengerId',
           'passengerEmail',
           'seats',
           'status',
+          'otpVerified',
           'createdAt',
           'source',
           'destination',
@@ -166,15 +180,20 @@ service cloud.firestore {
         && request.resource.data.passengerId == request.auth.uid
         && request.resource.data.passengerEmail == request.auth.token.email
         && request.resource.data.status == 'active'
+        && request.resource.data.otpVerified == false
         && request.resource.data.createdAt == request.time
         && request.resource.data.seats is int
         && request.resource.data.seats > 0
         && exists(ridePath)
         && rideBefore.data.status == 'active'
         && rideBefore.data.driverId != request.auth.uid
+        && request.resource.data.driverId == rideBefore.data.driverId
+        && request.resource.data.driverEmail is string
+        && request.resource.data.driverEmail.size() <= 320
         && request.resource.data.seats <= rideBefore.data.seats
         && rideAfter.data.seats == rideBefore.data.seats - request.resource.data.seats
-        && rideAfter.data.lastSeatAdjustmentBookingId == bookingId;
+        && rideAfter.data.lastSeatAdjustmentBookingId == bookingId
+        && existsAfter(otpPath);
     }
 
     function isValidBookingCancellation(bookingId) {
@@ -182,6 +201,7 @@ service cloud.firestore {
       let rideBefore = get(ridePath);
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && resource.data.status == 'active'
+        && resource.data.otpVerified != true
         && isWithinCancellationWindow(resource.data.createdAt)
         && request.resource.data.status == 'cancelled'
         && (
@@ -194,6 +214,25 @@ service cloud.firestore {
         );
     }
 
+    function isDriverVerifyingBookingOtp(bookingId) {
+      let secretOtpPath = /databases/$(database)/documents/bookings/$(bookingId)/secret/otp;
+      let ridePath = /databases/$(database)/documents/rides/$(resource.data.rideId);
+      return isCollegeUser()
+        && resource.data.driverId is string
+        && resource.data.driverId == request.auth.uid
+        && resource.data.status == 'active'
+        && resource.data.otpVerified != true
+        && exists(secretOtpPath)
+        && exists(ridePath)
+        && get(ridePath).data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['otpVerified', 'otpVerifiedAt', 'verifiedOtp'])
+        && request.resource.data.otpVerified == true
+        && request.resource.data.otpVerifiedAt == request.time
+        && request.resource.data.verifiedOtp is string
+        && request.resource.data.verifiedOtp == get(secretOtpPath).data.otp;
+    }
+
     match /rides/{rideId} {
       allow read: if isCollegeUser();
       allow create: if isCollegeUser() && isValidRideCreate();
@@ -201,11 +240,32 @@ service cloud.firestore {
     }
 
     match /bookings/{bookingId} {
-      allow read: if isCollegeUser() && resource.data.passengerId == request.auth.uid;
+      allow read: if isCollegeUser()
+        && (
+          resource.data.passengerId == request.auth.uid
+          || (resource.data.driverId is string && resource.data.driverId == request.auth.uid)
+        );
       allow create: if isCollegeUser() && isValidBookingCreate(bookingId);
-      allow update: if isCollegeUser()
-        && resource.data.passengerId == request.auth.uid
-        && isValidBookingCancellation(bookingId);
+      allow update: if isDriverVerifyingBookingOtp(bookingId)
+        || (
+          isCollegeUser()
+          && resource.data.passengerId == request.auth.uid
+          && isValidBookingCancellation(bookingId)
+        );
+
+      match /secret/otp {
+        allow read: if isCollegeUser()
+          && resource.data.passengerId == request.auth.uid;
+        allow create: if isCollegeUser()
+          && request.resource.data.keys().hasOnly(['otp', 'passengerId', 'driverId', 'createdAt'])
+          && request.resource.data.passengerId == request.auth.uid
+          && request.resource.data.driverId is string
+          && request.resource.data.driverId != request.auth.uid
+          && request.resource.data.otp is string
+          && request.resource.data.otp.matches('^[0-9]{4}$')
+          && request.resource.data.createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/bookings/$(bookingId));
+      }
     }
 
     match /users/{userId} {

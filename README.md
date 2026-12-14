@@ -37,6 +37,9 @@
 - **5-Minute Cancellation Policy & Live Countdown**
   - Both drivers (offered rides) and passengers (booked seats) have a **5-minute** window from creation (`serverTimestamp()`) to cancel in **My Rides**.
   - Displays a live `MM:SS` countdown timer and automatically locks cancellation after 5 minutes in both the UI and Firestore Security Rules (`request.time <= createdAt + duration.value(5, 'm')`).
+- **Pickup OTP Verification**
+  - Every booking generates a 4-digit pickup OTP stored in a passenger-private subcollection (`bookings/{bookingId}/secret/otp`).
+  - Passengers share their OTP with the driver at pickup; drivers verify it directly in **My Rides** against Firestore Security Rules before continuing the ride.
 - **Light & Dark Mode + Browser Notifications**
   - Persistent light/dark theme toggle with adapted map tiles, route-level code splitting for fast initial loads, and optional browser booking alerts.
 

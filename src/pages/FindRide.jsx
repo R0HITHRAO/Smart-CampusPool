@@ -52,6 +52,7 @@ import { getMapOptions, getRoute, isWithinDefaultLocation } from '../utils/maps'
 import { useLocationSearch } from '../hooks/useLocationSearch';
 import { handleNotification, requestBrowserNotificationPermission } from '../utils/notifications';
 import { configureMapIcons } from '../utils/mapIcons';
+import { generatePickupOtp } from '../utils/otp';
 
 // Fix Leaflet default icon issue and apply local marker assets
 delete L.Icon.Default.prototype._getIconUrl;
@@ -457,6 +458,8 @@ const FindRide = () => {
       const seatsToBook = Number(bookingSeats);
       const rideRef = doc(db, 'rides', selectedRide.id);
       const bookingRef = doc(collection(db, 'bookings'));
+      const otpRef = doc(db, 'bookings', bookingRef.id, 'secret', 'otp');
+      const pickupOtp = generatePickupOtp();
 
       await runTransaction(db, async (transaction) => {
         const rideSnapshot = await transaction.get(rideRef);
@@ -480,14 +483,23 @@ const FindRide = () => {
 
         transaction.set(bookingRef, {
           rideId: rideSnapshot.id,
+          driverId: rideData.driverId,
+          driverEmail: rideData.driverEmail || '',
           passengerId: currentUser.uid,
           passengerEmail: currentUser.email,
           seats: seatsToBook,
           status: 'active',
+          otpVerified: false,
           createdAt: serverTimestamp(),
           source: rideData.source,
           destination: rideData.destination,
           dateTime: rideData.dateTime,
+        });
+        transaction.set(otpRef, {
+          otp: pickupOtp,
+          passengerId: currentUser.uid,
+          driverId: rideData.driverId,
+          createdAt: serverTimestamp(),
         });
         transaction.update(rideRef, {
           seats: rideData.seats - seatsToBook,
@@ -507,8 +519,8 @@ const FindRide = () => {
         });
       setBookingSuccess(
         notificationShown
-          ? 'Booking confirmed. A notification was shown on this device.'
-          : 'Booking confirmed. Enable browser notifications to receive a booking alert.'
+          ? `Booking confirmed! Your pickup OTP is ${pickupOtp}. Share it with the driver at pickup.`
+          : `Booking confirmed! Your pickup OTP is ${pickupOtp}. Share it with the driver at pickup (also saved in My Rides).`
       );
 
       setShowBookingDialog(false);

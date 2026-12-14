@@ -17,6 +17,7 @@ import {
   Stack,
   Divider,
   Avatar,
+  TextField,
   alpha,
 } from '@mui/material';
 import {
@@ -29,11 +30,23 @@ import {
   SearchRounded,
   CancelOutlined,
   AccessTimeRounded,
+  VerifiedRounded,
+  PinOutlined,
 } from '@mui/icons-material';
 import { format } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
-import { collection, query, where, getDocs, doc, runTransaction, getDoc } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  runTransaction,
+  getDoc,
+  updateDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
 import {
   formatRemainingTime,
   getRemainingCancelMs,
@@ -87,6 +100,9 @@ const MyRides = () => {
   const [offeredRides, setOfferedRides] = useState([]);
   const [bookedRides, setBookedRides] = useState([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [otpInputs, setOtpInputs] = useState({});
+  const [otpErrors, setOtpErrors] = useState({});
+  const [verifyingBookingId, setVerifyingBookingId] = useState(null);
 
   const fetchRides = useCallback(async () => {
     if (!currentUser) return;
@@ -98,18 +114,37 @@ const MyRides = () => {
         collection(db, 'rides'),
         where('driverId', '==', currentUser.uid)
       );
+      const driverBookingsQuery = query(
+        collection(db, 'bookings'),
+        where('driverId', '==', currentUser.uid)
+      );
       const bookedQuery = query(
         collection(db, 'bookings'),
         where('passengerId', '==', currentUser.uid)
       );
-      const [offeredSnapshot, bookedSnapshot] = await Promise.all([
+      const [offeredSnapshot, driverBookingsSnapshot, bookedSnapshot] = await Promise.all([
         getDocs(offeredQuery),
+        getDocs(driverBookingsQuery),
         getDocs(bookedQuery),
       ]);
+
+      const bookingsByRideId = {};
+      driverBookingsSnapshot.docs.forEach((bookingDoc) => {
+        const data = bookingDoc.data();
+        if (!data.rideId) return;
+        if (!bookingsByRideId[data.rideId]) {
+          bookingsByRideId[data.rideId] = [];
+        }
+        bookingsByRideId[data.rideId].push({
+          bookingId: bookingDoc.id,
+          ...data,
+        });
+      });
 
       const offeredData = offeredSnapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
+        bookings: bookingsByRideId[docSnap.id] || [],
       }));
       setOfferedRides(offeredData);
 
@@ -125,12 +160,36 @@ const MyRides = () => {
         })
       );
       const ridesById = Object.fromEntries(rideEntries);
-      const bookedData = bookingDocs
+
+      const bookedWithRides = bookingDocs
         .map((booking) => {
           const ride = ridesById[booking.rideId];
           return ride ? { ...booking, ride } : null;
         })
         .filter(Boolean);
+
+      const bookedData = await Promise.all(
+        bookedWithRides.map(async (booking) => {
+          if (
+            booking.status !== 'active' ||
+            booking.ride.status === 'cancelled' ||
+            booking.otpVerified
+          ) {
+            return booking;
+          }
+          try {
+            const otpDoc = await getDoc(doc(db, 'bookings', booking.bookingId, 'secret', 'otp'));
+            return {
+              ...booking,
+              pickupOtp: otpDoc.exists() ? otpDoc.data().otp : null,
+            };
+          } catch (otpErr) {
+            console.warn('Could not read pickup OTP for booking:', booking.bookingId, otpErr);
+            return booking;
+          }
+        })
+      );
+
       setBookedRides(bookedData);
       setNowMs(Date.now());
     } catch (err) {
@@ -159,6 +218,7 @@ const MyRides = () => {
         (booking) =>
           booking.status === 'active' &&
           booking.ride?.status !== 'cancelled' &&
+          !booking.otpVerified &&
           getRemainingCancelMs(booking.createdAt, currentMs) > 0
       );
 
@@ -213,6 +273,9 @@ const MyRides = () => {
         if (bookingData.status !== 'active') {
           throw new Error('This booking is no longer active.');
         }
+        if (bookingData.otpVerified) {
+          throw new Error('This booking has already been verified at pickup and cannot be cancelled.');
+        }
         if (getRemainingCancelMs(bookingData.createdAt, Date.now()) <= 0) {
           throw new Error('The 5-minute cancellation window for this booking has expired.');
         }
@@ -237,6 +300,43 @@ const MyRides = () => {
           ? 'The 5-minute cancellation window for this booking has expired.'
           : err.message || 'Failed to cancel booking'
       );
+    }
+  };
+
+  const handleVerifyBookingOtp = async (bookingId) => {
+    const enteredOtp = (otpInputs[bookingId] || '').trim();
+    if (!/^\d{4}$/.test(enteredOtp)) {
+      setOtpErrors((prev) => ({
+        ...prev,
+        [bookingId]: 'Enter the 4-digit OTP shared by the passenger.',
+      }));
+      return;
+    }
+
+    try {
+      setVerifyingBookingId(bookingId);
+      setOtpErrors((prev) => ({ ...prev, [bookingId]: '' }));
+      setError('');
+
+      await updateDoc(doc(db, 'bookings', bookingId), {
+        otpVerified: true,
+        otpVerifiedAt: serverTimestamp(),
+        verifiedOtp: enteredOtp,
+      });
+
+      setOtpInputs((prev) => ({ ...prev, [bookingId]: '' }));
+      await fetchRides();
+    } catch (err) {
+      console.error('Error verifying OTP:', err);
+      setOtpErrors((prev) => ({
+        ...prev,
+        [bookingId]:
+          err?.code === 'permission-denied'
+            ? 'Incorrect OTP. Ask the passenger for the 4-digit pickup OTP.'
+            : err.message || 'Failed to verify OTP',
+      }));
+    } finally {
+      setVerifyingBookingId(null);
     }
   };
 
@@ -473,6 +573,117 @@ const MyRides = () => {
                         />
                       )}
                     </Stack>
+
+                    {ride.bookings?.length > 0 && (
+                      <>
+                        <Divider sx={{ my: 2 }} />
+                        <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1.5 }}>
+                          Passengers & Pickup Verification ({ride.bookings.length})
+                        </Typography>
+                        <Stack spacing={1.5}>
+                          {ride.bookings.map((booking) => (
+                            <Box
+                              key={booking.bookingId}
+                              sx={{
+                                p: 1.75,
+                                borderRadius: 2.5,
+                                border: '1px solid',
+                                borderColor: booking.otpVerified ? 'success.light' : 'divider',
+                                bgcolor: (theme) =>
+                                  booking.otpVerified
+                                    ? alpha(theme.palette.success.main, 0.06)
+                                    : theme.palette.action.hover,
+                                display: 'flex',
+                                flexDirection: { xs: 'column', sm: 'row' },
+                                justifyContent: 'space-between',
+                                alignItems: { xs: 'flex-start', sm: 'center' },
+                                gap: 1.5,
+                              }}
+                            >
+                              <Stack direction="row" spacing={1.25} alignItems="center">
+                                <Avatar
+                                  sx={{
+                                    width: 30,
+                                    height: 30,
+                                    bgcolor: (theme) => alpha(theme.palette.primary.main, 0.14),
+                                    color: 'primary.dark',
+                                    fontSize: '0.78rem',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {(booking.passengerEmail?.[0] || 'P').toUpperCase()}
+                                </Avatar>
+                                <Box>
+                                  <Typography variant="body2" fontWeight={600}>
+                                    {booking.passengerEmail}
+                                  </Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {booking.seats} {booking.seats === 1 ? 'seat' : 'seats'} booked
+                                  </Typography>
+                                </Box>
+                              </Stack>
+
+                              {booking.status === 'cancelled' ? (
+                                <Chip label="CANCELLED" color="error" size="small" variant="outlined" />
+                              ) : booking.otpVerified ? (
+                                <Chip
+                                  icon={<VerifiedRounded sx={{ fontSize: 16 }} />}
+                                  label="OTP Verified • Continue Ride"
+                                  color="success"
+                                  size="small"
+                                />
+                              ) : ride.status === 'active' ? (
+                                <Stack
+                                  direction={{ xs: 'column', sm: 'row' }}
+                                  spacing={1}
+                                  alignItems={{ xs: 'stretch', sm: 'flex-start' }}
+                                >
+                                  <TextField
+                                    size="small"
+                                    label="4-digit OTP"
+                                    placeholder="e.g., 4829"
+                                    value={otpInputs[booking.bookingId] || ''}
+                                    onChange={(e) => {
+                                      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                      setOtpInputs((prev) => ({
+                                        ...prev,
+                                        [booking.bookingId]: digits,
+                                      }));
+                                      if (otpErrors[booking.bookingId]) {
+                                        setOtpErrors((prev) => ({
+                                          ...prev,
+                                          [booking.bookingId]: '',
+                                        }));
+                                      }
+                                    }}
+                                    error={!!otpErrors[booking.bookingId]}
+                                    helperText={otpErrors[booking.bookingId] || ''}
+                                    inputProps={{
+                                      maxLength: 4,
+                                      inputMode: 'numeric',
+                                      style: { letterSpacing: '0.18em', fontWeight: 700, width: 96 },
+                                    }}
+                                  />
+                                  <Button
+                                    variant="contained"
+                                    size="small"
+                                    disabled={verifyingBookingId === booking.bookingId}
+                                    onClick={() => handleVerifyBookingOtp(booking.bookingId)}
+                                    sx={{ height: 40 }}
+                                  >
+                                    {verifyingBookingId === booking.bookingId
+                                      ? 'Verifying...'
+                                      : 'Verify OTP'}
+                                  </Button>
+                                </Stack>
+                              ) : (
+                                <Chip label="RIDE CANCELLED" color="error" size="small" variant="outlined" />
+                              )}
+                            </Box>
+                          ))}
+                        </Stack>
+                      </>
+                    )}
                   </CardContent>
                 </Card>
               </Grid>
@@ -606,12 +817,38 @@ const MyRides = () => {
                       </Stack>
 
                       {booking.status === 'active' && booking.ride.status !== 'cancelled' && (
-                        <CancellationControl
-                          createdAt={booking.createdAt}
-                          nowMs={nowMs}
-                          buttonLabel="Cancel Booking"
-                          onCancel={() => handleCancelBooking(booking.bookingId)}
-                        />
+                        booking.otpVerified ? (
+                          <Chip
+                            icon={<VerifiedRounded sx={{ fontSize: 16 }} />}
+                            label="OTP Verified • Ride Confirmed"
+                            color="success"
+                            size="small"
+                          />
+                        ) : (
+                          <Stack
+                            direction={{ xs: 'column', sm: 'row' }}
+                            spacing={1}
+                            alignItems={{ xs: 'flex-start', sm: 'center' }}
+                            flexWrap="wrap"
+                            useFlexGap
+                          >
+                            {booking.pickupOtp && (
+                              <Chip
+                                icon={<PinOutlined sx={{ fontSize: 16 }} />}
+                                label={`Pickup OTP: ${booking.pickupOtp}`}
+                                size="small"
+                                color="primary"
+                                sx={{ fontWeight: 800, letterSpacing: '0.06em' }}
+                              />
+                            )}
+                            <CancellationControl
+                              createdAt={booking.createdAt}
+                              nowMs={nowMs}
+                              buttonLabel="Cancel Booking"
+                              onCancel={() => handleCancelBooking(booking.bookingId)}
+                            />
+                          </Stack>
+                        )
                       )}
                     </Stack>
                   </CardContent>
