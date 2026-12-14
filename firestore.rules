@@ -1,4 +1,41 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: rides
+// Document ID: auto-generated
+// Fields:
+//   - source, destination: string (required)
+//   - sourceLocation, destinationLocation: map { lat: number, lng: number } (required)
+//   - dateTime: timestamp (required)
+//   - seats: int > 0 on create, >= 0 on update (required)
+//   - price: number >= 0 (required)
+//   - carModel, carNumber: string (required)
+//   - driverId: string == request.auth.uid (required, immutable)
+//   - driverEmail: string (required, immutable)
+//   - createdAt: timestamp == request.time on create (required, immutable)
+//   - status: 'active' | 'cancelled' (required)
+//   - isRecurring: bool (optional)
+//   - recurringDays: map | null (optional)
+//   - lastSeatAdjustmentBookingId: string (optional, set during booking/cancellation tx)
+//
+// Collection: bookings
+// Document ID: auto-generated
+// Fields:
+//   - rideId, passengerId, passengerEmail, source, destination: string (required)
+//   - seats: int > 0 (required, immutable)
+//   - status: 'active' | 'cancelled' (required)
+//   - createdAt: timestamp == request.time on create (required, immutable)
+//   - dateTime: timestamp (required, immutable)
+//
+// Collection: users
+// Document ID: userId (matches request.auth.uid)
+// Fields: personal profile and commute preference fields (owner-only read/write)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
     function isCollegeUser() {
@@ -6,6 +43,11 @@ service cloud.firestore {
         && request.auth.token.email is string
         && request.auth.token.email.matches('^[^@]+@sode-edu\\.in$')
         && request.auth.token.email_verified == true;
+    }
+
+    function isWithinCancellationWindow(createdAt) {
+      return createdAt is timestamp
+        && request.time <= createdAt + duration.value(5, 'm');
     }
 
     function isNewActiveBooking(bookingId, rideId) {
@@ -56,9 +98,53 @@ service cloud.firestore {
     function isOwnerCancellingRide() {
       return isCollegeUser()
         && resource.data.driverId == request.auth.uid
+        && resource.data.status == 'active'
+        && isWithinCancellationWindow(resource.data.createdAt)
         && request.resource.data.driverId == resource.data.driverId
         && request.resource.data.status == 'cancelled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+    }
+
+    function isValidRideCreate() {
+      return request.resource.data.keys().hasOnly([
+          'source',
+          'sourceLocation',
+          'destination',
+          'destinationLocation',
+          'dateTime',
+          'seats',
+          'price',
+          'carModel',
+          'carNumber',
+          'driverId',
+          'driverEmail',
+          'createdAt',
+          'status',
+          'isRecurring',
+          'recurringDays'
+        ])
+        && request.resource.data.driverId == request.auth.uid
+        && request.resource.data.driverEmail == request.auth.token.email
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.dateTime is timestamp
+        && request.resource.data.seats is int
+        && request.resource.data.seats > 0
+        && request.resource.data.seats <= 10
+        && request.resource.data.price is number
+        && request.resource.data.price >= 0
+        && request.resource.data.source is string
+        && request.resource.data.source.size() > 0
+        && request.resource.data.source.size() <= 500
+        && request.resource.data.destination is string
+        && request.resource.data.destination.size() > 0
+        && request.resource.data.destination.size() <= 500
+        && request.resource.data.carModel is string
+        && request.resource.data.carModel.size() > 0
+        && request.resource.data.carModel.size() <= 100
+        && request.resource.data.carNumber is string
+        && request.resource.data.carNumber.size() > 0
+        && request.resource.data.carNumber.size() <= 50;
     }
 
     function isValidBookingCreate(bookingId) {
@@ -78,7 +164,9 @@ service cloud.firestore {
         ])
         && request.resource.data.rideId is string
         && request.resource.data.passengerId == request.auth.uid
+        && request.resource.data.passengerEmail == request.auth.token.email
         && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
         && request.resource.data.seats is int
         && request.resource.data.seats > 0
         && exists(ridePath)
@@ -94,6 +182,7 @@ service cloud.firestore {
       let rideBefore = get(ridePath);
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && resource.data.status == 'active'
+        && isWithinCancellationWindow(resource.data.createdAt)
         && request.resource.data.status == 'cancelled'
         && (
           rideBefore.data.status == 'cancelled'
@@ -107,13 +196,10 @@ service cloud.firestore {
 
     match /rides/{rideId} {
       allow read: if isCollegeUser();
-      allow create: if isCollegeUser()
-        && request.resource.data.driverId == request.auth.uid
-        && request.resource.data.seats is int
-        && request.resource.data.seats > 0;
+      allow create: if isCollegeUser() && isValidRideCreate();
       allow update: if isOwnerCancellingRide() || isValidSeatAdjustment(rideId);
     }
-    
+
     match /bookings/{bookingId} {
       allow read: if isCollegeUser() && resource.data.passengerId == request.auth.uid;
       allow create: if isCollegeUser() && isValidBookingCreate(bookingId);
@@ -121,7 +207,7 @@ service cloud.firestore {
         && resource.data.passengerId == request.auth.uid
         && isValidBookingCancellation(bookingId);
     }
-    
+
     match /users/{userId} {
       allow read: if isCollegeUser() && request.auth.uid == userId;
       allow create, update: if isCollegeUser() && request.auth.uid == userId;

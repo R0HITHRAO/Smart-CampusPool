@@ -41,7 +41,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { getMapOptions, getRoute, isWithinDefaultLocation } from '../utils/maps';
 import { useLocationSearch } from '../hooks/useLocationSearch';
 import { handleNotification } from '../utils/notifications';
@@ -300,7 +300,7 @@ const OfferRide = () => {
         carNumber: formData.carNumber,
         driverId: currentUser.uid,
         driverEmail: currentUser.email,
-        createdAt: new Date(),
+        createdAt: serverTimestamp(),
         status: 'active',
         isRecurring,
         recurringDays: isRecurring ? formData.recurringDays : null,

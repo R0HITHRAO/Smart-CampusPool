@@ -28,11 +28,55 @@ import {
   AddCircleOutlineRounded,
   SearchRounded,
   CancelOutlined,
+  AccessTimeRounded,
 } from '@mui/icons-material';
 import { format } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
 import { collection, query, where, getDocs, doc, runTransaction, getDoc } from 'firebase/firestore';
+import {
+  formatRemainingTime,
+  getRemainingCancelMs,
+} from '../utils/cancellationWindow';
+
+const CancellationControl = ({ createdAt, nowMs, buttonLabel, onCancel }) => {
+  const remainingMs = getRemainingCancelMs(createdAt, nowMs);
+
+  if (remainingMs <= 0) {
+    return (
+      <Button
+        size="small"
+        variant="outlined"
+        disabled
+        startIcon={<LockOutlined fontSize="small" />}
+      >
+        Cancel Locked (5m passed)
+      </Button>
+    );
+  }
+
+  return (
+    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Chip
+        icon={<AccessTimeRounded sx={{ fontSize: 16 }} />}
+        label={`${formatRemainingTime(remainingMs)} left`}
+        size="small"
+        color="warning"
+        variant="outlined"
+        sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+      />
+      <Button
+        size="small"
+        color="error"
+        variant="outlined"
+        startIcon={<CancelOutlined fontSize="small" />}
+        onClick={onCancel}
+      >
+        {buttonLabel}
+      </Button>
+    </Stack>
+  );
+};
 
 const MyRides = () => {
   const navigate = useNavigate();
@@ -42,6 +86,7 @@ const MyRides = () => {
   const [error, setError] = useState('');
   const [offeredRides, setOfferedRides] = useState([]);
   const [bookedRides, setBookedRides] = useState([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const fetchRides = useCallback(async () => {
     if (!currentUser) return;
@@ -87,6 +132,7 @@ const MyRides = () => {
         })
         .filter(Boolean);
       setBookedRides(bookedData);
+      setNowMs(Date.now());
     } catch (err) {
       console.error('Error fetching rides:', err);
       setError('Failed to load rides');
@@ -103,28 +149,59 @@ const MyRides = () => {
     }
   }, [currentUser, fetchRides]);
 
+  useEffect(() => {
+    const currentMs = Date.now();
+    const hasActiveCountdown =
+      offeredRides.some(
+        (ride) => ride.status === 'active' && getRemainingCancelMs(ride.createdAt, currentMs) > 0
+      ) ||
+      bookedRides.some(
+        (booking) =>
+          booking.status === 'active' &&
+          booking.ride?.status !== 'cancelled' &&
+          getRemainingCancelMs(booking.createdAt, currentMs) > 0
+      );
+
+    if (!hasActiveCountdown) return undefined;
+
+    const timerId = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timerId);
+  }, [offeredRides, bookedRides]);
+
   const handleCancelRide = async (rideId) => {
     try {
+      setError('');
       const rideRef = doc(db, 'rides', rideId);
       await runTransaction(db, async (transaction) => {
         const rideSnapshot = await transaction.get(rideRef);
         if (!rideSnapshot.exists() || rideSnapshot.data().driverId !== currentUser.uid) {
           throw new Error('You are not allowed to cancel this ride.');
         }
-        if (rideSnapshot.data().status !== 'active') {
+        const rideData = rideSnapshot.data();
+        if (rideData.status !== 'active') {
           throw new Error('This ride is no longer active.');
+        }
+        if (getRemainingCancelMs(rideData.createdAt, Date.now()) <= 0) {
+          throw new Error('The 5-minute cancellation window for this ride has expired.');
         }
         transaction.update(rideRef, { status: 'cancelled' });
       });
       await fetchRides();
     } catch (err) {
       console.error('Error cancelling ride:', err);
-      setError(err.message || 'Failed to cancel ride');
+      setError(
+        err?.code === 'permission-denied'
+          ? 'The 5-minute cancellation window for this ride has expired.'
+          : err.message || 'Failed to cancel ride'
+      );
     }
   };
 
   const handleCancelBooking = async (bookingId) => {
     try {
+      setError('');
       const bookingRef = doc(db, 'bookings', bookingId);
       await runTransaction(db, async (transaction) => {
         const bookingSnapshot = await transaction.get(bookingRef);
@@ -135,6 +212,9 @@ const MyRides = () => {
         const bookingData = bookingSnapshot.data();
         if (bookingData.status !== 'active') {
           throw new Error('This booking is no longer active.');
+        }
+        if (getRemainingCancelMs(bookingData.createdAt, Date.now()) <= 0) {
+          throw new Error('The 5-minute cancellation window for this booking has expired.');
         }
 
         const rideRef = doc(db, 'rides', bookingData.rideId);
@@ -152,7 +232,11 @@ const MyRides = () => {
       await fetchRides();
     } catch (err) {
       console.error('Error cancelling booking:', err);
-      setError(err.message || 'Failed to cancel booking');
+      setError(
+        err?.code === 'permission-denied'
+          ? 'The 5-minute cancellation window for this booking has expired.'
+          : err.message || 'Failed to cancel booking'
+      );
     }
   };
 
@@ -381,15 +465,12 @@ const MyRides = () => {
                       </Stack>
 
                       {ride.status === 'active' && (
-                        <Button
-                          size="small"
-                          color="error"
-                          variant="outlined"
-                          startIcon={<CancelOutlined fontSize="small" />}
-                          onClick={() => handleCancelRide(ride.id)}
-                        >
-                          Cancel Ride
-                        </Button>
+                        <CancellationControl
+                          createdAt={ride.createdAt}
+                          nowMs={nowMs}
+                          buttonLabel="Cancel Ride"
+                          onCancel={() => handleCancelRide(ride.id)}
+                        />
                       )}
                     </Stack>
                   </CardContent>
@@ -525,15 +606,12 @@ const MyRides = () => {
                       </Stack>
 
                       {booking.status === 'active' && booking.ride.status !== 'cancelled' && (
-                        <Button
-                          size="small"
-                          color="error"
-                          variant="outlined"
-                          startIcon={<CancelOutlined fontSize="small" />}
-                          onClick={() => handleCancelBooking(booking.bookingId)}
-                        >
-                          Cancel Booking
-                        </Button>
+                        <CancellationControl
+                          createdAt={booking.createdAt}
+                          nowMs={nowMs}
+                          buttonLabel="Cancel Booking"
+                          onCancel={() => handleCancelBooking(booking.bookingId)}
+                        />
                       )}
                     </Stack>
                   </CardContent>

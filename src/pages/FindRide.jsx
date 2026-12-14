@@ -47,7 +47,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
-import { collection, query, where, getDocs, doc, runTransaction } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { getMapOptions, getRoute, isWithinDefaultLocation } from '../utils/maps';
 import { useLocationSearch } from '../hooks/useLocationSearch';
 import { handleNotification, requestBrowserNotificationPermission } from '../utils/notifications';
@@ -444,7 +444,7 @@ const FindRide = () => {
           passengerEmail: currentUser.email,
           seats: seatsToBook,
           status: 'active',
-          createdAt: new Date(),
+          createdAt: serverTimestamp(),
           source: rideData.source,
           destination: rideData.destination,
           dateTime: rideData.dateTime,
