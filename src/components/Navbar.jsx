@@ -18,7 +18,6 @@ import {
   ListItemIcon,
   ListItemText,
   Divider,
-  Chip,
   alpha,
 } from '@mui/material';
 import {
@@ -127,37 +126,21 @@ const Navbar = () => {
                   flexShrink: 0,
                 }}
               />
-              <Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                  <Typography
-                    variant="h6"
-                    sx={{
-                      fontWeight: 800,
-                      letterSpacing: '-0.02em',
-                      lineHeight: 1.1,
-                      background: isDarkMode
-                        ? 'linear-gradient(135deg, #F8FAFC 0%, #5EEAD4 100%)'
-                        : 'linear-gradient(135deg, #0F172A 0%, #0D9488 100%)',
-                      WebkitBackgroundClip: 'text',
-                      WebkitTextFillColor: 'transparent',
-                    }}
-                  >
-                    Smart CampusPool
-                  </Typography>
-                  <Chip
-                    label="SMVITM"
-                    size="small"
-                    sx={{
-                      height: 21,
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      background: 'linear-gradient(135deg, #F97316 0%, #F59E0B 100%)',
-                      color: '#FFFFFF',
-                      display: { xs: 'none', sm: 'inline-flex' },
-                    }}
-                  />
-                </Box>
-              </Box>
+              <Typography
+                variant="h6"
+                sx={{
+                  fontWeight: 800,
+                  letterSpacing: '-0.02em',
+                  lineHeight: 1.1,
+                  background: isDarkMode
+                    ? 'linear-gradient(135deg, #F8FAFC 0%, #5EEAD4 100%)'
+                    : 'linear-gradient(135deg, #0F172A 0%, #0D9488 100%)',
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                }}
+              >
+                Smart CampusPool
+              </Typography>
             </Box>
 
             {/* Desktop Navigation */}

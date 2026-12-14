@@ -46,9 +46,6 @@ const swConfig = `// This file is auto-generated. Do not edit directly.
 const firebaseConfig = ${JSON.stringify(firebaseConfig, null, 2)};
 
 firebase.initializeApp(firebaseConfig);
-firebase.messaging().getToken({
-  vapidKey: ${JSON.stringify(process.env.VITE_FIREBASE_VAPID_KEY)}
-});
 `;
 
 const swPath = join(__dirname, '../public/firebase-messaging-sw-config.js');

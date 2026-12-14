@@ -44,6 +44,7 @@ const MyRides = () => {
   const [bookedRides, setBookedRides] = useState([]);
 
   const fetchRides = useCallback(async () => {
+    if (!currentUser) return;
     try {
       setLoading(true);
       setError('');

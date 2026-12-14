@@ -769,7 +769,7 @@ const OfferRide = () => {
                 }}
               >
                 <Stack direction="row" spacing={1.5} alignItems="flex-start">
-                  <InfoOutlined sx={{ color: 'secondary.main', mt: 0.25 }} fontSize="small" />
+                  <InfoOutlined sx={{ color: '#EA580C', mt: 0.25 }} fontSize="small" />
                   <Box>
                     <Typography variant="subtitle2" fontWeight={700} color="secondary.dark" gutterBottom>
                       Driver Tip
