@@ -1,3 +1,5 @@
+import campusLocations from '../data/campusLocations.json';
+
 export const DEFAULT_LOCATION = {
   name: 'Shri Madhwa Vadiraja Institute of Technology and Management',
   lat: 13.2545952,
@@ -10,37 +12,6 @@ export const DEFAULT_LOCATION_BOUNDS = {
   east: 74.985073,
   west: 74.585073,
 };
-
-const LOCAL_LOCATION_SUGGESTIONS = [
-  {
-    display_name: 'Udupi, Karnataka, India',
-    place_id: 'local-udupi',
-    lat: 13.3419169,
-    lng: 74.7473232,
-    searchTerms: ['udupi'],
-  },
-  {
-    display_name: 'Udupi Railway Station, Udupi, Karnataka, India',
-    place_id: 'local-udupi-railway-station',
-    lat: 13.3360985,
-    lng: 74.770758,
-    searchTerms: ['udupi', 'railway station', 'train station'],
-  },
-  {
-    display_name: 'Manipal, Karnataka, India',
-    place_id: 'local-manipal',
-    lat: 13.3519723,
-    lng: 74.7870308,
-    searchTerms: ['manipal'],
-  },
-  {
-    display_name: 'Shri Madhwa Vadiraja Institute of Technology and Management, Bantakal, Udupi, Karnataka, India',
-    place_id: 'local-smvitm',
-    lat: DEFAULT_LOCATION.lat,
-    lng: DEFAULT_LOCATION.lng,
-    searchTerms: ['smvitm', 'bantakal', 'shri madhwa vadiraja'],
-  },
-];
 
 // Create autocomplete options with the default location region as bounds
 export const createAutocompleteOptions = () => ({
@@ -124,8 +95,49 @@ export const getRoute = async (origin, destination) => {
   }
 };
 
-const GEOCODE_TIMEOUT_MS = 7000;
-const MAX_SEARCH_RESULTS = 15;
+const GEOCODE_TIMEOUT_MS = 3500;
+const MAX_SEARCH_RESULTS = 40;
+
+const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const searchLocalDataset = (rawQuery) => {
+  const normalized = rawQuery.trim().toLowerCase();
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const wordBoundaryRe = new RegExp(`\\b${escapeRegExp(normalized)}`, 'i');
+  const scored = [];
+
+  for (const place of campusLocations) {
+    const nameLower = place.display_name.toLowerCase();
+    const haystack = `${nameLower} ${(place.keywords || '').toLowerCase()}`;
+    if (!tokens.every((token) => haystack.includes(token))) continue;
+
+    let score = 0;
+    if (nameLower.startsWith(normalized)) score += 100;
+    else if (wordBoundaryRe.test(nameLower)) score += 60;
+    else if (nameLower.includes(normalized)) score += 30;
+    else if (tokens.every((token) => nameLower.includes(token))) score += 15;
+
+    if (place.place_id?.startsWith('local-')) score += 25;
+
+    scored.push({
+      score,
+      place: {
+        display_name: place.display_name,
+        place_id: place.place_id,
+        lat: place.lat,
+        lng: place.lng,
+        location: { lat: place.lat, lng: place.lng },
+        address: {},
+        type: 'local',
+      },
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.place.display_name.localeCompare(b.place.display_name));
+  return scored.slice(0, MAX_SEARCH_RESULTS).map((entry) => entry.place);
+};
 
 const deduplicatePlaces = (places) => {
   const seenNames = new Set();
@@ -278,50 +290,44 @@ const searchNominatim = async (query) => {
   });
 };
 
-// Search all matching locations within the campus region, with Nominatim fallback
+// Search all matching locations within the campus region using the full local OSM index + live fallback
 export const searchLocation = async (query) => {
   if (!query || typeof query !== 'string' || query.trim().length < 3) {
     return [];
   }
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const localResults = LOCAL_LOCATION_SUGGESTIONS
-    .filter((place) =>
-      [place.display_name, ...place.searchTerms]
-        .some((term) => term.toLowerCase().includes(normalizedQuery))
-    )
-    .map(({ searchTerms, ...place }) => ({
-      ...place,
-      location: { lat: place.lat, lng: place.lng },
-      address: {},
-      type: 'local',
-    }));
+  const trimmedQuery = query.trim();
+  const localMatches = searchLocalDataset(trimmedQuery);
+
+  // If the in-region dataset already has plenty of matches, return immediately with zero network latency
+  if (localMatches.length >= 20) {
+    return deduplicatePlaces(localMatches);
+  }
 
   let lastError = null;
   let photonResults = [];
 
   try {
-    photonResults = await searchPhoton(query.trim());
-    if (photonResults.length >= 5) {
-      return deduplicatePlaces([...localResults, ...photonResults]);
-    }
+    photonResults = await searchPhoton(trimmedQuery);
   } catch (error) {
     lastError = error;
   }
 
+  const afterPhoton = deduplicatePlaces([...localMatches, ...photonResults]);
+  if (afterPhoton.length >= 10 || (photonResults.length > 0 && lastError === null)) {
+    return afterPhoton;
+  }
+
+  let nominatimResults = [];
   try {
-    const nominatimResults = await searchNominatim(query.trim());
-    const combined = deduplicatePlaces([...localResults, ...photonResults, ...nominatimResults]);
-    if (combined.length > 0) {
-      return combined;
-    }
+    nominatimResults = await searchNominatim(trimmedQuery);
   } catch (error) {
     lastError = error;
   }
 
-  const fallback = deduplicatePlaces([...localResults, ...photonResults]);
-  if (fallback.length > 0) {
-    return fallback;
+  const combined = deduplicatePlaces([...localMatches, ...photonResults, ...nominatimResults]);
+  if (combined.length > 0) {
+    return combined;
   }
 
   if (lastError) {
