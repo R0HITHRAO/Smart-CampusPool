@@ -53,35 +53,40 @@ const MyRides = () => {
         collection(db, 'rides'),
         where('driverId', '==', currentUser.uid)
       );
-      const offeredSnapshot = await getDocs(offeredQuery);
+      const bookedQuery = query(
+        collection(db, 'bookings'),
+        where('passengerId', '==', currentUser.uid)
+      );
+      const [offeredSnapshot, bookedSnapshot] = await Promise.all([
+        getDocs(offeredQuery),
+        getDocs(bookedQuery),
+      ]);
+
       const offeredData = offeredSnapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
       }));
       setOfferedRides(offeredData);
 
-      const bookedQuery = query(
-        collection(db, 'bookings'),
-        where('passengerId', '==', currentUser.uid)
-      );
-      const bookedSnapshot = await getDocs(bookedQuery);
-      const bookedData = await Promise.all(
-        bookedSnapshot.docs.map(async (bookingDoc) => {
-          const bookingData = bookingDoc.data();
-          const rideDoc = await getDoc(doc(db, 'rides', bookingData.rideId));
-          if (!rideDoc.exists()) return null;
-
-          return {
-            bookingId: bookingDoc.id,
-            ...bookingData,
-            ride: {
-              id: rideDoc.id,
-              ...rideDoc.data(),
-            },
-          };
+      const bookingDocs = bookedSnapshot.docs.map((bookingDoc) => ({
+        bookingId: bookingDoc.id,
+        ...bookingDoc.data(),
+      }));
+      const uniqueRideIds = [...new Set(bookingDocs.map((b) => b.rideId).filter(Boolean))];
+      const rideEntries = await Promise.all(
+        uniqueRideIds.map(async (rideId) => {
+          const rideDoc = await getDoc(doc(db, 'rides', rideId));
+          return [rideId, rideDoc.exists() ? { id: rideDoc.id, ...rideDoc.data() } : null];
         })
       );
-      setBookedRides(bookedData.filter(Boolean));
+      const ridesById = Object.fromEntries(rideEntries);
+      const bookedData = bookingDocs
+        .map((booking) => {
+          const ride = ridesById[booking.rideId];
+          return ride ? { ...booking, ride } : null;
+        })
+        .filter(Boolean);
+      setBookedRides(bookedData);
     } catch (err) {
       console.error('Error fetching rides:', err);
       setError('Failed to load rides');

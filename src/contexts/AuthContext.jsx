@@ -49,7 +49,8 @@ export const AuthProvider = ({ children }) => {
   const [userProfile, setUserProfile] = useState(null);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user && (!isCollegeEmail(user.email) || !user.emailVerified)) {
         setCurrentUser(null);
         setUserProfile(null);
@@ -58,23 +59,29 @@ export const AuthProvider = ({ children }) => {
       }
 
       setCurrentUser(user);
-      if (user) {
-        try {
-          const userDocRef = doc(db, 'users', user.uid);
-          const userDoc = await getDoc(userDocRef);
-          if (userDoc.exists()) {
+      setLoading(false);
+
+      if (!user) {
+        setUserProfile(null);
+        return;
+      }
+
+      const userDocRef = doc(db, 'users', user.uid);
+      getDoc(userDocRef)
+        .then((userDoc) => {
+          if (active && auth.currentUser?.uid === user.uid && userDoc.exists()) {
             setUserProfile(userDoc.data());
           }
-        } catch (err) {
+        })
+        .catch((err) => {
           console.error('Error fetching user profile:', err);
-        }
-      } else {
-        setUserProfile(null);
-      }
-      setLoading(false);
+        });
     });
 
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const clearError = useCallback(() => setError(null), []);

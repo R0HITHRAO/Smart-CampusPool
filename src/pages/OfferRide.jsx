@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Container,
@@ -42,7 +42,8 @@ import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
 import { collection, addDoc } from 'firebase/firestore';
-import { getMapOptions, searchLocation, getRoute, isWithinDefaultLocation } from '../utils/maps';
+import { getMapOptions, getRoute, isWithinDefaultLocation } from '../utils/maps';
+import { useLocationSearch } from '../hooks/useLocationSearch';
 import { handleNotification } from '../utils/notifications';
 import { configureMapIcons } from '../utils/mapIcons';
 
@@ -104,12 +105,18 @@ const OfferRide = () => {
   const [error, setError] = useState('');
   const [routeGeometry, setRouteGeometry] = useState(null);
   const [isRecurring, setIsRecurring] = useState(false);
-  const [sourceOptions, setSourceOptions] = useState([]);
-  const [destinationOptions, setDestinationOptions] = useState([]);
-  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
-  const [destinationSearchLoading, setDestinationSearchLoading] = useState(false);
-  const sourceSearchRequestId = useRef(0);
-  const destinationSearchRequestId = useRef(0);
+  const {
+    options: sourceOptions,
+    loading: sourceSearchLoading,
+    search: searchSource,
+    cancel: cancelSourceSearch,
+  } = useLocationSearch(setError);
+  const {
+    options: destinationOptions,
+    loading: destinationSearchLoading,
+    search: searchDestination,
+    cancel: cancelDestinationSearch,
+  } = useLocationSearch(setError);
 
   const [formData, setFormData] = useState({
     source: '',
@@ -132,60 +139,6 @@ const OfferRide = () => {
       sunday: false,
     },
   });
-
-  const handleSourceSearch = async (event, value) => {
-    const requestId = ++sourceSearchRequestId.current;
-    if (!value || typeof value !== 'string' || value.length < 3) {
-      setSourceOptions([]);
-      setSourceSearchLoading(false);
-      return;
-    }
-    setSourceSearchLoading(true);
-    try {
-      setError('');
-      const results = await searchLocation(value);
-      if (requestId === sourceSearchRequestId.current) {
-        setSourceOptions(Array.isArray(results) ? results : []);
-      }
-    } catch (err) {
-      console.error('Error searching source location:', err);
-      if (requestId === sourceSearchRequestId.current) {
-        setSourceOptions([]);
-        setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
-      }
-    } finally {
-      if (requestId === sourceSearchRequestId.current) {
-        setSourceSearchLoading(false);
-      }
-    }
-  };
-
-  const handleDestinationSearch = async (event, value) => {
-    const requestId = ++destinationSearchRequestId.current;
-    if (!value || typeof value !== 'string' || value.length < 3) {
-      setDestinationOptions([]);
-      setDestinationSearchLoading(false);
-      return;
-    }
-    setDestinationSearchLoading(true);
-    try {
-      setError('');
-      const results = await searchLocation(value);
-      if (requestId === destinationSearchRequestId.current) {
-        setDestinationOptions(Array.isArray(results) ? results : []);
-      }
-    } catch (err) {
-      console.error('Error searching destination location:', err);
-      if (requestId === destinationSearchRequestId.current) {
-        setDestinationOptions([]);
-        setError(`Location suggestions could not be loaded: ${err.message || 'Please try again.'}`);
-      }
-    } finally {
-      if (requestId === destinationSearchRequestId.current) {
-        setDestinationSearchLoading(false);
-      }
-    }
-  };
 
   const handleSourceSelect = async (event, place) => {
     if (!place || typeof place !== 'object') {
@@ -464,13 +417,10 @@ const OfferRide = () => {
                           source: newInputValue,
                           ...(reason === 'input' || reason === 'clear' ? { sourceDetails: null } : {}),
                         }));
-                        if (reason === 'input') {
-                          handleSourceSearch(event, newInputValue);
-                        } else if (reason === 'clear') {
-                          handleSourceSearch(event, newInputValue);
+                        if (reason === 'input' || reason === 'clear') {
+                          searchSource(newInputValue);
                         } else {
-                          sourceSearchRequestId.current += 1;
-                          setSourceSearchLoading(false);
+                          cancelSourceSearch();
                         }
                       }}
                       onChange={handleSourceSelect}
@@ -523,13 +473,10 @@ const OfferRide = () => {
                           destination: newInputValue,
                           ...(reason === 'input' || reason === 'clear' ? { destinationDetails: null } : {}),
                         }));
-                        if (reason === 'input') {
-                          handleDestinationSearch(event, newInputValue);
-                        } else if (reason === 'clear') {
-                          handleDestinationSearch(event, newInputValue);
+                        if (reason === 'input' || reason === 'clear') {
+                          searchDestination(newInputValue);
                         } else {
-                          destinationSearchRequestId.current += 1;
-                          setDestinationSearchLoading(false);
+                          cancelDestinationSearch();
                         }
                       }}
                       onChange={handleDestinationSelect}
