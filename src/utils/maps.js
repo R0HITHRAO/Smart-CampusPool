@@ -290,7 +290,7 @@ const searchNominatim = async (query) => {
   });
 };
 
-// Search all matching locations within the campus region using the full local OSM index + live fallback
+// Search all matching locations within the campus region using the full local OSM index + live Nominatim fallback
 export const searchLocation = async (query) => {
   if (!query || typeof query !== 'string' || query.trim().length < 3) {
     return [];
@@ -299,35 +299,28 @@ export const searchLocation = async (query) => {
   const trimmedQuery = query.trim();
   const localMatches = searchLocalDataset(trimmedQuery);
 
-  // If the in-region dataset already has plenty of matches, return immediately with zero network latency
-  if (localMatches.length >= 20) {
+  // Return instant matches from the 1,354-place in-region OSM index without hitting external geocoders
+  if (localMatches.length > 0) {
     return deduplicatePlaces(localMatches);
   }
 
   let lastError = null;
-  let photonResults = [];
-
   try {
-    photonResults = await searchPhoton(trimmedQuery);
+    const nominatimResults = await searchNominatim(trimmedQuery);
+    if (nominatimResults.length > 0) {
+      return deduplicatePlaces(nominatimResults);
+    }
   } catch (error) {
     lastError = error;
   }
 
-  const afterPhoton = deduplicatePlaces([...localMatches, ...photonResults]);
-  if (afterPhoton.length >= 10 || (photonResults.length > 0 && lastError === null)) {
-    return afterPhoton;
-  }
-
-  let nominatimResults = [];
   try {
-    nominatimResults = await searchNominatim(trimmedQuery);
+    const photonResults = await searchPhoton(trimmedQuery);
+    if (photonResults.length > 0) {
+      return deduplicatePlaces(photonResults);
+    }
   } catch (error) {
     lastError = error;
-  }
-
-  const combined = deduplicatePlaces([...localMatches, ...photonResults, ...nominatimResults]);
-  if (combined.length > 0) {
-    return combined;
   }
 
   if (lastError) {
