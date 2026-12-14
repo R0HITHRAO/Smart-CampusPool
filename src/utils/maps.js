@@ -53,7 +53,7 @@ export const createAutocompleteOptions = () => ({
   types: ['geocode', 'establishment'],
 });
 
-// Default map options centered on the requested location
+// Default map options centered on the campus region
 export const getMapOptions = () => ({
   center: [DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lng],
   zoom: 12,
@@ -78,7 +78,7 @@ export const getRoute = async (origin, destination) => {
     
     // Add timeout to fetch to prevent hanging
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+    const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 second timeout
     
     const response = await fetch(
       `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`,
@@ -124,32 +124,43 @@ export const getRoute = async (origin, destination) => {
   }
 };
 
-// Search location using OpenStreetMap Nominatim
-export const searchLocation = async (query) => {
-  if (!query || typeof query !== 'string' || query.length < 3) {
-    return [];
+const GEOCODE_TIMEOUT_MS = 7000;
+const MAX_SEARCH_RESULTS = 15;
+
+const deduplicatePlaces = (places) => {
+  const seenNames = new Set();
+  const seenIds = new Set();
+  const unique = [];
+
+  for (const place of places) {
+    if (!place?.display_name) continue;
+    const normalizedName = place.display_name.trim().toLowerCase();
+    if (seenNames.has(normalizedName) || (place.place_id && seenIds.has(place.place_id))) {
+      continue;
+    }
+    seenNames.add(normalizedName);
+    if (place.place_id) seenIds.add(place.place_id);
+    unique.push(place);
+    if (unique.length >= MAX_SEARCH_RESULTS) break;
   }
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const localResults = LOCAL_LOCATION_SUGGESTIONS
-    .filter((place) =>
-      [place.display_name, ...place.searchTerms]
-        .some((term) => term.toLowerCase().includes(normalizedQuery))
-    )
-    .map(({ searchTerms, ...place }) => ({
-      ...place,
-      location: { lat: place.lat, lng: place.lng },
-      address: {},
-      type: 'local',
-    }));
+  return unique;
+};
 
-  if (localResults.length > 0) {
-    return localResults;
+const fetchWithTimeout = async (url, timeoutMs = GEOCODE_TIMEOUT_MS) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
   }
+};
 
+const searchPhoton = async (query) => {
   const searchUrl = new URL('https://photon.komoot.io/api/');
   searchUrl.searchParams.set('q', query);
-  searchUrl.searchParams.set('limit', '10');
+  searchUrl.searchParams.set('limit', '15');
   searchUrl.searchParams.set('lang', 'en');
   searchUrl.searchParams.set(
     'bbox',
@@ -161,27 +172,14 @@ export const searchLocation = async (query) => {
     ].join(',')
   );
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
-  let response;
-  try {
-    response = await fetch(searchUrl, { signal: controller.signal });
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      throw new Error('Location search timed out. Try a nearby landmark or try again.');
-    }
-    throw new Error('Location search is temporarily unavailable. Please try again.');
-  } finally {
-    clearTimeout(timeoutId);
-  }
-
+  const response = await fetchWithTimeout(searchUrl);
   if (!response.ok) {
-    throw new Error(`Location search failed (${response.status}). Please try again.`);
+    throw new Error(`Location search failed (${response.status}).`);
   }
 
   const data = await response.json();
   if (!Array.isArray(data.features)) {
-    throw new Error('Location search returned an invalid response. Please try again.');
+    throw new Error('Location search returned an invalid response.');
   }
 
   return data.features.flatMap((feature) => {
@@ -189,7 +187,7 @@ export const searchLocation = async (query) => {
     const coordinates = feature?.geometry?.coordinates;
     if (
       !properties ||
-      properties.countrycode?.toUpperCase() !== 'IN' ||
+      (properties.countrycode && properties.countrycode.toUpperCase() !== 'IN') ||
       !Array.isArray(coordinates) ||
       coordinates.length < 2
     ) {
@@ -227,6 +225,113 @@ export const searchLocation = async (query) => {
       type: properties.type || properties.osm_value || 'unknown',
     }];
   });
+};
+
+const searchNominatim = async (query) => {
+  const searchUrl = new URL('https://nominatim.openstreetmap.org/search');
+  searchUrl.searchParams.set('format', 'jsonv2');
+  searchUrl.searchParams.set('q', query);
+  searchUrl.searchParams.set('countrycodes', 'in');
+  searchUrl.searchParams.set('addressdetails', '1');
+  searchUrl.searchParams.set('limit', '15');
+  searchUrl.searchParams.set(
+    'viewbox',
+    [
+      DEFAULT_LOCATION_BOUNDS.west,
+      DEFAULT_LOCATION_BOUNDS.north,
+      DEFAULT_LOCATION_BOUNDS.east,
+      DEFAULT_LOCATION_BOUNDS.south,
+    ].join(',')
+  );
+  searchUrl.searchParams.set('bounded', '1');
+
+  const response = await fetchWithTimeout(searchUrl);
+  if (!response.ok) {
+    throw new Error(`Location search failed (${response.status}).`);
+  }
+
+  const data = await response.json();
+  if (!Array.isArray(data)) {
+    throw new Error('Location search returned an invalid response.');
+  }
+
+  return data.flatMap((item) => {
+    const lat = Number(item?.lat);
+    const lng = Number(item?.lon);
+    if (
+      !item?.display_name ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      !isWithinDefaultLocation(lat, lng)
+    ) {
+      return [];
+    }
+    return [{
+      display_name: item.display_name,
+      place_id: `nominatim_${item.place_id || `${lat}_${lng}`}`,
+      lat,
+      lng,
+      location: { lat, lng },
+      address: item.address || {},
+      type: item.type || 'unknown',
+    }];
+  });
+};
+
+// Search all matching locations within the campus region, with Nominatim fallback
+export const searchLocation = async (query) => {
+  if (!query || typeof query !== 'string' || query.trim().length < 3) {
+    return [];
+  }
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const localResults = LOCAL_LOCATION_SUGGESTIONS
+    .filter((place) =>
+      [place.display_name, ...place.searchTerms]
+        .some((term) => term.toLowerCase().includes(normalizedQuery))
+    )
+    .map(({ searchTerms, ...place }) => ({
+      ...place,
+      location: { lat: place.lat, lng: place.lng },
+      address: {},
+      type: 'local',
+    }));
+
+  let lastError = null;
+  let photonResults = [];
+
+  try {
+    photonResults = await searchPhoton(query.trim());
+    if (photonResults.length >= 5) {
+      return deduplicatePlaces([...localResults, ...photonResults]);
+    }
+  } catch (error) {
+    lastError = error;
+  }
+
+  try {
+    const nominatimResults = await searchNominatim(query.trim());
+    const combined = deduplicatePlaces([...localResults, ...photonResults, ...nominatimResults]);
+    if (combined.length > 0) {
+      return combined;
+    }
+  } catch (error) {
+    lastError = error;
+  }
+
+  const fallback = deduplicatePlaces([...localResults, ...photonResults]);
+  if (fallback.length > 0) {
+    return fallback;
+  }
+
+  if (lastError) {
+    if (lastError.name === 'AbortError') {
+      throw new Error('Location search timed out. Try a nearby landmark or try again.');
+    }
+    throw new Error('Location search is temporarily unavailable. Please try again.');
+  }
+
+  return [];
 };
 
 // Format address from OpenStreetMap Nominatim response

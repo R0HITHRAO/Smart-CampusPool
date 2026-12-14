@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
   Container,
@@ -42,7 +42,7 @@ import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { format } from 'date-fns';
-import { MapContainer, TileLayer, Marker, Popup, GeoJSON } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, GeoJSON, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../contexts/AuthContext';
@@ -68,8 +68,43 @@ const getRouteKey = (routeGeometry) => {
 const SIGN_IN_REQUIRED_MESSAGE =
   'Sign in with a verified @sode-edu.in account to search for rides.';
 
+const FitMapToRoute = ({ searchResults, sourceLocation, destinationLocation }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    try {
+      const points = [];
+      if (sourceLocation?.lat && sourceLocation?.lng) {
+        points.push([sourceLocation.lat, sourceLocation.lng]);
+      }
+      if (destinationLocation?.lat && destinationLocation?.lng) {
+        points.push([destinationLocation.lat, destinationLocation.lng]);
+      }
+      if (Array.isArray(searchResults)) {
+        searchResults.forEach((ride) => {
+          if (ride?.sourceLocation?.lat && ride?.sourceLocation?.lng) {
+            points.push([ride.sourceLocation.lat, ride.sourceLocation.lng]);
+          }
+          if (ride?.destinationLocation?.lat && ride?.destinationLocation?.lng) {
+            points.push([ride.destinationLocation.lat, ride.destinationLocation.lng]);
+          }
+        });
+      }
+      if (points.length === 1) {
+        map.setView(points[0], 13);
+      } else if (points.length > 1) {
+        map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 14 });
+      }
+    } catch (err) {
+      console.error('Error fitting map bounds:', err);
+    }
+  }, [map, searchResults, sourceLocation, destinationLocation]);
+
+  return null;
+};
+
 // Top-level MapView so map container does not remount on search input changes
-const MapView = ({ searchResults, routeGeometry }) => {
+const MapView = ({ searchResults, routeGeometry, sourceLocation, destinationLocation }) => {
   const [mapError, setMapError] = useState(false);
 
   const renderGeoJSON = () => {
@@ -152,6 +187,11 @@ const MapView = ({ searchResults, routeGeometry }) => {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         />
+        <FitMapToRoute
+          searchResults={searchResults}
+          sourceLocation={sourceLocation}
+          destinationLocation={destinationLocation}
+        />
         {renderGeoJSON()}
         {renderMarkers()}
       </MapContainer>
@@ -201,7 +241,7 @@ const FindRide = () => {
     }
     try {
       setError('');
-      if (!place.lat || !place.lng) {
+      if (!Number.isFinite(Number(place.lat)) || !Number.isFinite(Number(place.lng))) {
         setSearchData((prev) => ({ ...prev, sourceDetails: null }));
         setError('Invalid location data. Please try again.');
         return;
@@ -250,7 +290,7 @@ const FindRide = () => {
     }
     try {
       setError('');
-      if (!place.lat || !place.lng) {
+      if (!Number.isFinite(Number(place.lat)) || !Number.isFinite(Number(place.lng))) {
         setSearchData((prev) => ({ ...prev, destinationDetails: null }));
         setError('Invalid location data. Please try again.');
         return;
@@ -914,7 +954,12 @@ const FindRide = () => {
                 </Typography>
               </Stack>
               <Box sx={{ height: { xs: 300, md: 430 }, width: '100%', overflow: 'hidden', borderRadius: 3 }}>
-                <MapView searchResults={searchResults} routeGeometry={routeGeometry} />
+                <MapView
+                  searchResults={searchResults}
+                  routeGeometry={routeGeometry}
+                  sourceLocation={searchData.sourceDetails?.location}
+                  destinationLocation={searchData.destinationDetails?.location}
+                />
               </Box>
             </Paper>
           </Grid>

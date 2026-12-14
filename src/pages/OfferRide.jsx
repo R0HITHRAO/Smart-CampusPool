@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Container,
@@ -36,7 +36,7 @@ import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { TimePicker } from '@mui/x-date-pickers/TimePicker';
-import { MapContainer, TileLayer, Marker, Popup, GeoJSON } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, GeoJSON, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../contexts/AuthContext';
@@ -57,6 +57,31 @@ const getRouteKey = (routeGeometry) => {
   const first = coords[0];
   const last = coords[coords.length - 1];
   return `${coords.length}-${first?.[0]}-${first?.[1]}-${last?.[0]}-${last?.[1]}`;
+};
+
+const FitMapToSelection = ({ sourceDetails, destinationDetails }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    try {
+      const points = [];
+      if (sourceDetails?.location?.lat && sourceDetails?.location?.lng) {
+        points.push([sourceDetails.location.lat, sourceDetails.location.lng]);
+      }
+      if (destinationDetails?.location?.lat && destinationDetails?.location?.lng) {
+        points.push([destinationDetails.location.lat, destinationDetails.location.lng]);
+      }
+      if (points.length === 1) {
+        map.setView(points[0], 13);
+      } else if (points.length > 1) {
+        map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 14 });
+      }
+    } catch (err) {
+      console.error('Error fitting map bounds:', err);
+    }
+  }, [map, sourceDetails, destinationDetails]);
+
+  return null;
 };
 
 const SafeMap = ({ sourceDetails, destinationDetails, routeGeometry }) => {
@@ -83,6 +108,7 @@ const SafeMap = ({ sourceDetails, destinationDetails, routeGeometry }) => {
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       />
+      <FitMapToSelection sourceDetails={sourceDetails} destinationDetails={destinationDetails} />
       {sourceDetails?.location && (
         <Marker position={[sourceDetails.location.lat, sourceDetails.location.lng]}>
           <Popup>Pickup Location</Popup>
@@ -148,7 +174,7 @@ const OfferRide = () => {
     }
     try {
       setError('');
-      if (!place.lat || !place.lng) {
+      if (!Number.isFinite(Number(place.lat)) || !Number.isFinite(Number(place.lng))) {
         setFormData((prev) => ({ ...prev, sourceDetails: null }));
         setError('Invalid location data. Please try again.');
         return;
@@ -197,7 +223,7 @@ const OfferRide = () => {
     }
     try {
       setError('');
-      if (!place.lat || !place.lng) {
+      if (!Number.isFinite(Number(place.lat)) || !Number.isFinite(Number(place.lng))) {
         setFormData((prev) => ({ ...prev, destinationDetails: null }));
         setError('Invalid location data. Please try again.');
         return;
