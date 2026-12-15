@@ -53,6 +53,7 @@ import { useLocationSearch } from '../hooks/useLocationSearch';
 import { handleNotification, requestBrowserNotificationPermission } from '../utils/notifications';
 import { configureMapIcons } from '../utils/mapIcons';
 import { generatePickupOtp } from '../utils/otp';
+import { getNextRideExpirationDelayMs, isRideUpcoming } from '../utils/rideTime';
 
 // Fix Leaflet default icon issue and apply local marker assets
 delete L.Icon.Default.prototype._getIconUrl;
@@ -213,6 +214,18 @@ const FindRide = () => {
   const [routeGeometry, setRouteGeometry] = useState(null);
   const [showBookingDialog, setShowBookingDialog] = useState(false);
 
+  useEffect(() => {
+    const delayMs = getNextRideExpirationDelayMs(searchResults);
+    if (delayMs === null) return undefined;
+
+    const timerId = setTimeout(() => {
+      const currentMs = Date.now();
+      setSearchResults((prev) => prev.filter((ride) => isRideUpcoming(ride.dateTime, currentMs)));
+    }, delayMs);
+
+    return () => clearTimeout(timerId);
+  }, [searchResults]);
+
   const [searchData, setSearchData] = useState({
     source: '',
     sourceDetails: null,
@@ -372,21 +385,36 @@ const FindRide = () => {
         return;
       }
 
+      const now = new Date();
+      const nowMs = now.getTime();
       let ridesQuery = collection(db, 'rides');
       if (searchData.date) {
-        const startDate = new Date(searchData.date);
-        startDate.setHours(0, 0, 0, 0);
+        const startOfSelectedDay = new Date(searchData.date);
+        startOfSelectedDay.setHours(0, 0, 0, 0);
         const endDate = new Date(searchData.date);
         endDate.setHours(23, 59, 59, 999);
 
+        if (endDate.getTime() <= nowMs) {
+          setHasSearched(true);
+          setSearchResults([]);
+          setLoading(false);
+          return;
+        }
+
+        const startDate = startOfSelectedDay.getTime() > nowMs ? startOfSelectedDay : now;
+
         ridesQuery = query(
           ridesQuery,
+          where('status', '==', 'active'),
           where('dateTime', '>=', startDate),
-          where('dateTime', '<=', endDate),
-          where('status', '==', 'active')
+          where('dateTime', '<=', endDate)
         );
       } else {
-        ridesQuery = query(ridesQuery, where('status', '==', 'active'));
+        ridesQuery = query(
+          ridesQuery,
+          where('status', '==', 'active'),
+          where('dateTime', '>=', now)
+        );
       }
 
       const querySnapshot = await getDocs(ridesQuery);
@@ -395,6 +423,7 @@ const FindRide = () => {
         try {
           const rideData = docSnap.data();
           if (!rideData.sourceLocation || !rideData.destinationLocation) return;
+          if (!isRideUpcoming(rideData.dateTime, nowMs)) return;
 
           const sourceDistance = calculateDistance(
             searchData.sourceDetails.location,
@@ -470,6 +499,9 @@ const FindRide = () => {
         const rideData = rideSnapshot.data();
         if (rideData.status !== 'active') {
           throw new Error('This ride is no longer available.');
+        }
+        if (!isRideUpcoming(rideData.dateTime)) {
+          throw new Error('This ride has already departed and can no longer be booked.');
         }
         if (rideData.driverId === currentUser.uid) {
           throw new Error('You cannot book your own ride.');

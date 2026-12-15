@@ -115,6 +115,15 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
     }
 
+    function isOwnerDeletingPastRide() {
+      return isCollegeUser()
+        && resource.data.driverId == request.auth.uid
+        && (
+          (resource.data.dateTime is timestamp && resource.data.dateTime <= request.time)
+          || resource.data.status == 'cancelled'
+        );
+    }
+
     function isValidRideCreate() {
       return request.resource.data.keys().hasOnly([
           'source',
@@ -237,6 +246,7 @@ service cloud.firestore {
       allow read: if isCollegeUser();
       allow create: if isCollegeUser() && isValidRideCreate();
       allow update: if isOwnerCancellingRide() || isValidSeatAdjustment(rideId);
+      allow delete: if isOwnerDeletingPastRide();
     }
 
     match /bookings/{bookingId} {

@@ -305,8 +305,13 @@ const OfferRide = () => {
 
       const rideDateTime = new Date(formData.date);
       const timeDate = new Date(formData.time);
-      rideDateTime.setHours(timeDate.getHours());
-      rideDateTime.setMinutes(timeDate.getMinutes());
+      rideDateTime.setHours(timeDate.getHours(), timeDate.getMinutes(), 0, 0);
+
+      if (rideDateTime.getTime() <= Date.now()) {
+        setError('Departure date and time must be in the future');
+        setLoading(false);
+        return;
+      }
 
       if (!formData.seats || !formData.price || !formData.carModel || !formData.carNumber) {
         setError('Please fill in all required fields');

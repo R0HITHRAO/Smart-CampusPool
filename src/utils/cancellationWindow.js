@@ -1,22 +1,12 @@
+import { getTimestampMs } from './rideTime.js';
+
 export const CANCELLATION_WINDOW_MINUTES = 5;
 export const CANCELLATION_WINDOW_MS = CANCELLATION_WINDOW_MINUTES * 60 * 1000;
 
 /**
  * Converts a Firestore Timestamp, Date, or serialized timestamp object to epoch ms.
  */
-export const getCreatedAtMs = (createdAt) => {
-  if (!createdAt) return null;
-  if (typeof createdAt.toDate === 'function') {
-    const ms = createdAt.toDate().getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-  if (typeof createdAt.seconds === 'number') {
-    const nanos = typeof createdAt.nanoseconds === 'number' ? createdAt.nanoseconds : 0;
-    return createdAt.seconds * 1000 + Math.floor(nanos / 1e6);
-  }
-  const ms = new Date(createdAt).getTime();
-  return Number.isFinite(ms) ? ms : null;
-};
+export const getCreatedAtMs = getTimestampMs;
 
 /**
  * Returns remaining milliseconds inside the 5-minute cancellation window.
