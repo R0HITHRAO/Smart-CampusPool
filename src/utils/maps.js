@@ -100,39 +100,126 @@ const MAX_SEARCH_RESULTS = 40;
 
 const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const normalizePhonetic = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) =>
+      word
+        .replace(/oo/g, 'u')
+        .replace(/ee/g, 'i')
+        .replace(/aa/g, 'a')
+        .replace(/cch|chh/g, 'ch')
+        .replace(/([tdb])h/g, '$1')
+        .replace(/([a-z])\1+/g, '$1')
+        .replace(/y$/, 'i')
+    );
+
+const indexedCampusLocations = campusLocations.map((place) => {
+  const nameLower = place.display_name.toLowerCase();
+  const haystack = `${nameLower} ${(place.keywords || '').toLowerCase()}`;
+  const normNameWords = normalizePhonetic(nameLower);
+  const normHaystackWords = normalizePhonetic(haystack);
+  return {
+    place,
+    nameLower,
+    haystack,
+    normName: normNameWords.join(' '),
+    normHaystack: normHaystackWords.join(' '),
+    normHaystackWords,
+  };
+});
+
+const isWithinEditDistanceOne = (a, b) => {
+  if (a === b) return true;
+  const lenDiff = Math.abs(a.length - b.length);
+  if (lenDiff > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+    } else {
+      edits += 1;
+      if (edits > 1) return false;
+      if (a.length > b.length) i += 1;
+      else if (b.length > a.length) j += 1;
+      else {
+        i += 1;
+        j += 1;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits += 1;
+  return edits <= 1;
+};
+
+const formatLocalPlace = (place) => ({
+  display_name: place.display_name,
+  place_id: place.place_id,
+  lat: place.lat,
+  lng: place.lng,
+  location: { lat: place.lat, lng: place.lng },
+  address: {},
+  type: 'local',
+});
+
 const searchLocalDataset = (rawQuery) => {
   const normalized = rawQuery.trim().toLowerCase();
   const tokens = normalized.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
 
+  const normTokens = normalizePhonetic(rawQuery);
+  const normQuery = normTokens.join(' ');
   const wordBoundaryRe = new RegExp(`\\b${escapeRegExp(normalized)}`, 'i');
+  const normBoundaryRe = normQuery ? new RegExp(`\\b${escapeRegExp(normQuery)}`, 'i') : null;
   const scored = [];
 
-  for (const place of campusLocations) {
-    const nameLower = place.display_name.toLowerCase();
-    const haystack = `${nameLower} ${(place.keywords || '').toLowerCase()}`;
-    if (!tokens.every((token) => haystack.includes(token))) continue;
+  for (const entry of indexedCampusLocations) {
+    const { place, nameLower, haystack, normName, normHaystack } = entry;
+    const exactMatch = tokens.every((token) => haystack.includes(token));
+    const phoneticMatch =
+      !exactMatch &&
+      normTokens.length > 0 &&
+      normTokens.every((token) => normHaystack.includes(token));
 
-    let score = 0;
+    if (!exactMatch && !phoneticMatch) continue;
+
+    let score = exactMatch ? 200 : 100;
     if (nameLower.startsWith(normalized)) score += 100;
+    else if (normQuery && normName.startsWith(normQuery)) score += 90;
     else if (wordBoundaryRe.test(nameLower)) score += 60;
-    else if (nameLower.includes(normalized)) score += 30;
-    else if (tokens.every((token) => nameLower.includes(token))) score += 15;
+    else if (normBoundaryRe && normBoundaryRe.test(normName)) score += 50;
+    else if (nameLower.includes(normalized) || (normQuery && normName.includes(normQuery))) score += 30;
+    else if (tokens.every((token) => nameLower.includes(token)) || normTokens.every((token) => normName.includes(token))) {
+      score += 15;
+    }
 
     if (place.place_id?.startsWith('local-')) score += 25;
 
-    scored.push({
-      score,
-      place: {
-        display_name: place.display_name,
-        place_id: place.place_id,
-        lat: place.lat,
-        lng: place.lng,
-        location: { lat: place.lat, lng: place.lng },
-        address: {},
-        type: 'local',
-      },
-    });
+    scored.push({ score, place: formatLocalPlace(place) });
+  }
+
+  if (scored.length < 5 && normTokens.length > 0) {
+    const matchedIds = new Set(scored.map((entry) => entry.place.place_id));
+    for (const entry of indexedCampusLocations) {
+      const { place, normName, normHaystackWords } = entry;
+      if (matchedIds.has(place.place_id)) continue;
+      const fuzzyMatch = normTokens.every((token) =>
+        normHaystackWords.some((word) =>
+          word.startsWith(token) || (token.length >= 4 && isWithinEditDistanceOne(token, word))
+        )
+      );
+      if (!fuzzyMatch) continue;
+
+      let score = normName.startsWith(normTokens[0]) ? 40 : 10;
+      if (place.place_id?.startsWith('local-')) score += 25;
+      scored.push({ score, place: formatLocalPlace(place) });
+    }
   }
 
   scored.sort((a, b) => b.score - a.score || a.place.display_name.localeCompare(b.place.display_name));
@@ -304,14 +391,13 @@ export const searchLocation = async (query) => {
     return deduplicatePlaces(localMatches);
   }
 
-  let lastError = null;
   try {
     const nominatimResults = await searchNominatim(trimmedQuery);
     if (nominatimResults.length > 0) {
       return deduplicatePlaces(nominatimResults);
     }
   } catch (error) {
-    lastError = error;
+    console.warn('Nominatim location search unavailable:', error?.message || error);
   }
 
   try {
@@ -320,14 +406,7 @@ export const searchLocation = async (query) => {
       return deduplicatePlaces(photonResults);
     }
   } catch (error) {
-    lastError = error;
-  }
-
-  if (lastError) {
-    if (lastError.name === 'AbortError') {
-      throw new Error('Location search timed out. Try a nearby landmark or try again.');
-    }
-    throw new Error('Location search is temporarily unavailable. Please try again.');
+    console.warn('Photon location search unavailable:', error?.message || error);
   }
 
   return [];

@@ -26,14 +26,16 @@ import { getAuthErrorMessage } from '../utils/authErrors';
 
 const Register = () => {
   const navigate = useNavigate();
-  const { register, clearError } = useAuth();
+  const { register, resendVerificationEmail, clearError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [registeredCredentials, setRegisteredCredentials] = useState(null);
   const [emailAlreadyExists, setEmailAlreadyExists] = useState(false);
 
   useEffect(() => {
@@ -64,9 +66,20 @@ const Register = () => {
     try {
       setError('');
       setSuccess('');
+      setRegisteredCredentials(null);
       setLoading(true);
-      await register(email, password);
-      setSuccess(`A verification link was sent to ${email.trim()}. Verify your email, then sign in.`);
+      const cleanEmail = email.trim().toLowerCase();
+      const result = await register(cleanEmail, password);
+      setRegisteredCredentials({ email: cleanEmail, password });
+      if (result?.verificationSent === false) {
+        setError(
+          `Your account was created, but the verification link could not be sent right away. Wait a moment and click Resend Link, or sign in later to resend it.`
+        );
+      } else {
+        setSuccess(
+          `Verification link sent to ${cleanEmail}. Check your Inbox and Spam/Junk folder, click the link (signup uses a link rather than an OTP), then sign in.`
+        );
+      }
     } catch (err) {
       if (err?.code === 'auth/email-already-in-use') {
         setEmailAlreadyExists(true);
@@ -74,6 +87,29 @@ const Register = () => {
       setError(getAuthErrorMessage(err, 'Failed to create account. Email may already be in use.'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!registeredCredentials) return;
+    try {
+      setResending(true);
+      setError('');
+      const result = await resendVerificationEmail(
+        registeredCredentials.email,
+        registeredCredentials.password
+      );
+      if (result?.alreadyVerified) {
+        setSuccess(`${registeredCredentials.email} is already verified! You can sign in now.`);
+      } else {
+        setSuccess(
+          `A fresh verification link was sent to ${registeredCredentials.email}. Check both your Inbox and Spam/Junk folder.`
+        );
+      }
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Failed to resend verification link. Please wait a moment.'));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -138,6 +174,16 @@ const Register = () => {
                     >
                       Sign In
                     </Button>
+                  ) : registeredCredentials ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      disabled={resending}
+                      sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                      onClick={handleResendVerification}
+                    >
+                      {resending ? 'Sending...' : 'Resend Link'}
+                    </Button>
                   ) : null
                 }
               >
@@ -145,7 +191,23 @@ const Register = () => {
               </Alert>
             )}
             {success && (
-              <Alert severity="success" sx={{ mb: 2.5 }}>
+              <Alert
+                severity="success"
+                sx={{ mb: 2.5 }}
+                action={
+                  registeredCredentials ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      disabled={resending}
+                      sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                      onClick={handleResendVerification}
+                    >
+                      {resending ? 'Sending...' : 'Resend Link'}
+                    </Button>
+                  ) : null
+                }
+              >
                 {success}{' '}
                 <Link component={RouterLink} to="/login" fontWeight={700} underline="hover">
                   Go to sign in
@@ -167,6 +229,7 @@ const Register = () => {
                 }}
                 required
                 autoComplete="email"
+                helperText="Use your official @sode-edu.in email (a verification link will be sent)"
                 InputProps={{
                   startAdornment: (
                     <InputAdornment position="start">

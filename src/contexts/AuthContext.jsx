@@ -96,12 +96,23 @@ export const AuthProvider = ({ children }) => {
 
       const { user } = await signInWithEmailAndPassword(auth, cleanEmail, password);
       if (!user.emailVerified) {
+        await user.reload().catch(() => {});
+      }
+      if (!user.emailVerified) {
+        let resendRateLimited = false;
         try {
           await sendEmailVerification(user);
+        } catch (verifyErr) {
+          console.warn('Could not resend verification email on login:', verifyErr);
+          if (verifyErr?.code === 'auth/too-many-requests') {
+            resendRateLimited = true;
+          }
         } finally {
           await signOut(auth);
         }
-        throw createPolicyError('app/email-not-verified');
+        throw createPolicyError(
+          resendRateLimited ? 'auth/too-many-requests' : 'app/email-not-verified'
+        );
       }
 
       const userDocRef = doc(db, 'users', user.uid);
@@ -132,15 +143,48 @@ export const AuthProvider = ({ children }) => {
 
       const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       createdUser = userCredential.user;
-      await sendEmailVerification(createdUser);
-      await signOut(auth);
-      return userCredential;
+      let verificationSent = true;
+      try {
+        await sendEmailVerification(createdUser);
+      } catch (verifyErr) {
+        console.warn('Account created, but initial verification email failed:', verifyErr);
+        verificationSent = false;
+      } finally {
+        await signOut(auth);
+      }
+      return { userCredential, verificationSent };
     } catch (err) {
       if (createdUser && auth.currentUser?.uid === createdUser.uid) {
         await signOut(auth);
       }
       console.error('Registration error:', err);
       const message = getAuthErrorMessage(err, 'Failed to create account.');
+      setError(message);
+      throw err;
+    }
+  };
+
+  const resendVerificationEmail = async (email, password) => {
+    try {
+      setError(null);
+      const cleanEmail = email.trim().toLowerCase();
+      if (!isCollegeEmail(cleanEmail)) {
+        throw createPolicyError('app/college-email-required');
+      }
+      const { user } = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      try {
+        await user.reload().catch(() => {});
+        if (user.emailVerified) {
+          return { alreadyVerified: true };
+        }
+        await sendEmailVerification(user);
+        return { alreadyVerified: false };
+      } finally {
+        await signOut(auth);
+      }
+    } catch (err) {
+      console.error('Resend verification email error:', err);
+      const message = getAuthErrorMessage(err, 'Could not resend verification email. Please wait a moment and try again.');
       setError(message);
       throw err;
     }
@@ -206,6 +250,7 @@ export const AuthProvider = ({ children }) => {
     error,
     login,
     register,
+    resendVerificationEmail,
     resetPassword,
     logout,
     updateProfile,
